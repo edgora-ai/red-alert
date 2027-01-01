@@ -472,10 +472,13 @@ export function syncSupportTethers(renderer, w) {
   }
 }
 
+const _liveCrateIds = new Set();
+
 export function syncCratesAndZones(renderer) {
   const w = renderer.world;
   renderer.crateMeshes ??= new Map();
-  const liveIds = new Set();
+  const liveIds = _liveCrateIds;
+  liveIds.clear();
   for (const c of w.crates ?? []) {
     liveIds.add(c.id);
     const jackpot = (c.amount || 0) >= 1000 || c.kind === 'overdrive';

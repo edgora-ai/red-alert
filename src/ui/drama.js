@@ -428,17 +428,23 @@ export class DramaHUD {
 
   // V56 局内中英切换时即时重译正在显示的 EVA 电台、横幅、连杀条与战役目标，杜绝零星汉字残留
   refreshLanguage() {
+    const cleanMob = s => {
+      if (typeof document === 'undefined' || !document.body?.classList?.contains('is-mobile') || typeof s !== 'string') return s;
+      return isEn()
+        ? s.replace(/right-click/gi, 'tap').replace(/left-click/gi, 'tap').replace(/\bclick\b/gi, 'tap').replace(/\s*\[[A-Z`]+\]/g, '')
+        : s.replace(/按\s*\[?W\]?\s*/g, '点底部「大招」').replace(/右键|左键/g, '轻点').replace(/点击/g, '轻点');
+    };
     if (this._lastEva && this.commsEl && !this.commsEl.hidden) {
       const e = this._lastEva, en = isEn();
       if (this.callsignEl) this.callsignEl.textContent = en ? (e.callsignEn || locText(e.callsign)) : e.callsign;
-      if (this.titleEl) this.titleEl.textContent = en ? (e.titleEn || locText(e.title)) : e.title;
-      if (this.textEl) this.textEl.textContent = en ? (e.textEn || locText(e.text)) : e.text;
+      if (this.titleEl) this.titleEl.textContent = cleanMob(en ? (e.titleEn || locText(e.title)) : e.title);
+      if (this.textEl) this.textEl.textContent = cleanMob(en ? (e.textEn || locText(e.text)) : e.text);
       if (this.focusTagEl && !this.focusTagEl.hidden) this.focusTagEl.textContent = en ? '📍 FOCUS' : '📍 定位';
     }
     if (this._lastBanner && this.bannerEl && !this.bannerEl.hidden) {
       const b = this._lastBanner, en = isEn();
-      if (this.bannerTitleEl) this.bannerTitleEl.textContent = en ? (b.titleEn || locText(b.title)) : b.title;
-      if (this.bannerSubEl) this.bannerSubEl.textContent = en ? (b.subEn || locText(b.sub)) : b.sub;
+      if (this.bannerTitleEl) this.bannerTitleEl.textContent = cleanMob(en ? (b.titleEn || locText(b.title)) : b.title);
+      if (this.bannerSubEl) this.bannerSubEl.textContent = cleanMob(en ? (b.subEn || locText(b.sub)) : b.sub);
     }
     if (this._lastCombo && this.comboEl && !this.comboEl.hidden && this.comboLabelEl) {
       this.comboLabelEl.textContent = locText(this._lastCombo.label);

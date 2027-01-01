@@ -20,7 +20,12 @@ export function applyMobileRenderProfile(ren) {
   ren._mobileOptimized = !!q.mobileOptimized;
   ren._highFpsStreak = 0;
   ren._lastDynChangeMs = 0;
-  ren._skipGovernorFrames = 0;
+  ren._skipGovernorFrames = 6;
+  ren.fpsAcc = 0;
+  ren.fpsN = 0;
+  if (ren.skyBirds?.length) {
+    for (const b of ren.skyBirds) if (b?.g) b.g.visible = !ren.lowfx;
+  }
   ren.renderer.shadowMap.autoUpdate = skip <= 1;
   if (ren.renderer.shadowMap.enabled) ren.renderer.shadowMap.needsUpdate = true;
 }
@@ -54,6 +59,8 @@ export function stepThermalFpsGovernor(ren, nowMsOverride = null) {
     ren._skipGovernorFrames--;
     return;
   }
+  // Ignore post-unpause / context-restore 100ms dt clamp spikes so they never trigger false downscales
+  if (ren.frameDt >= 0.095) return;
   ren.fpsAcc = (ren.fpsAcc ?? 0) + ren.frameDt;
   if (++ren.fpsN < 45) return;
   const fps = ren.fpsN / Math.max(0.001, ren.fpsAcc);

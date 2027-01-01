@@ -153,7 +153,7 @@ export class Minimap {
     }
     this._lastDrawMs = nowMs;
     if (this.cv?.classList) {
-      this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.aimCursor));
+      this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.blinkTarget || this.game?.novaTarget || this.game?.aimCursor));
     }
     const { ctx, world: w, scale: s } = this;
     this.core.syncTerrain(w.tiles, getBiome(w.mapType).mini, w.terrainVersion);

@@ -86,9 +86,13 @@ function spawnTouchRipple(px, py, tone = 'move') {
 }
 
 function offsetPlacementFinger(inp, finger) {
+  const rect = inp.cv?.getBoundingClientRect?.();
+  if (!rect || rect.width < 16 || rect.height < 16) {
+    return { clientX: finger.clientX, clientY: finger.clientY - BUILD_FINGER_OFFSET_PX, target: inp.cv };
+  }
   return {
-    clientX: finger.clientX,
-    clientY: finger.clientY - BUILD_FINGER_OFFSET_PX,
+    clientX: Math.max(rect.left + 8, Math.min(rect.right - 8, finger.clientX)),
+    clientY: Math.max(rect.top + 8, Math.min(rect.bottom - 8, finger.clientY - BUILD_FINGER_OFFSET_PX)),
     target: inp.cv,
   };
 }
@@ -100,6 +104,12 @@ export function cancelTouch(inp, { keepAim = false } = {}) {
   inp.longTimer = null;
   inp._touchInertia = null;
   showHoldRing(0, 0, false);
+  if (typeof document !== 'undefined') {
+    const rip = document.getElementById('touchRipple');
+    if (rip) { clearTimeout(rip._hideT); rip.hidden = true; rip.classList.remove('play'); }
+  }
+  inp.pingDrag = null;
+  if (inp.pingWheelEl) inp.pingWheelEl.hidden = true;
   inp.touchTap = inp.dragStart = inp.pinch = inp.touchPan = null;
   inp.game.selectBox = inp.game.mouseTile = null;
   inp.mouse.inside = false;
@@ -182,8 +192,9 @@ function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
       }
       const ok = inp.rightCommand(picked.x, picked.y, false, false, picked);
       if (ok !== false) {
-        spawnTouchRipple(px, py, 'attack');
-        triggerHaptic('command');
+        const canFire = selUnits.length > 0 || selBlds.some(b => !!b.weapon);
+        spawnTouchRipple(px, py, canFire ? 'attack' : 'move');
+        triggerHaptic(canFire ? 'command' : 'tap');
       }
     }
     return;
@@ -428,9 +439,10 @@ export function onTouchMove(inp, e) {
     } else if (inp.pinch.rotActive) {
       inp.cam.yaw = inp.pinch.yaw0 - dAng;
       inp.renderer?.snapCamera?.();
-      // 重置旋转后的相机锚点，避免双指扭转时画面侧漂
+      // 重置旋转后的相机锚点，避免双指扭转时画面侧漂（复用已有 camera 对象避免每帧 clone GC）
       inp.pinch.anchor = inp.s2t(x, y);
-      inp.pinch.camera = inp.renderer.cam3.clone();
+      if (inp.pinch.camera?.copy) inp.pinch.camera.copy(inp.renderer.cam3);
+      else inp.pinch.camera = inp.renderer.cam3.clone();
       inp.pinch.cx = inp.cam.x;
       inp.pinch.cy = inp.cam.y;
       inp.pinch.d0 = d;
@@ -457,6 +469,8 @@ export function onTouchMove(inp, e) {
       inp.onMove(offsetPlacementFinger(inp, finger));
     } else if (dist > 12 && inp.touchPan && inp.renderer) {
       tap.moved = true;
+      inp.mouse.inside = false;
+      inp.game.mouseTile = null;
       stepPanWithVelocity(inp, inp.touchPan, finger);
     }
     return;
@@ -477,6 +491,16 @@ export function onTouchMove(inp, e) {
 
 export function onTouchEnd(inp, e) {
   e.preventDefault();
+  // 三指松开一指剩两指 → 重锚双指捏合，避免镜头半途锁死
+  if (inp.pinch && e.type !== 'touchcancel' && e.touches?.length >= 2) {
+    const p = pinchPoints(inp, e.touches);
+    inp.pinch.anchor = inp.s2t(p.x, p.y);
+    if (inp.pinch.camera?.copy && inp.renderer?.cam3) inp.pinch.camera.copy(inp.renderer.cam3);
+    inp.pinch.cx = inp.cam.x; inp.pinch.cy = inp.cam.y;
+    inp.pinch.d0 = p.d; inp.pinch.dist0 = inp.cam.dist;
+    inp.pinch.angle0 = p.angle; inp.pinch.yaw0 = inp.cam.yaw;
+    return;
+  }
   // 双指缩放松开其中一根手指 → 平滑交接为单指拖屏，不卡死镜头！
   if (inp.pinch && e.type !== 'touchcancel' && e.touches?.length === 1) {
     const rem = e.touches[0];

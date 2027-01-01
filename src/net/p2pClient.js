@@ -366,12 +366,14 @@ export class P2pClient {
     clearInterval(this.pingTimer);
     this.pingTimer = null;
     const wasInMatch = this.inMatch;
+    let aiTakeover = false;
     if (this.inMatch && this.combiner) {
       this.combiner.markPeerDropped();
+      aiTakeover = true;
     }
     this.inMatch = false;
     this.setState('disconnected');
-    if (wasInMatch) this.handlers.onDisconnect?.();
+    if (wasInMatch) this.handlers.onDisconnect?.({ aiTakeover });
   }
 
   bindDataChannel(dc) {
@@ -434,8 +436,14 @@ export class P2pClient {
       return;
     }
     if (msg.type === 'matchEnd') {
-      this.inMatch = false;
-      this.combiner = null;
+      if (this.inMatch && this.combiner) {
+        this.combiner.markPeerDropped();
+        this.inMatch = false;
+        this.handlers.onDisconnect?.({ aiTakeover: true, peerLeft: true });
+      } else {
+        this.inMatch = false;
+        this.combiner = null;
+      }
     }
   }
 

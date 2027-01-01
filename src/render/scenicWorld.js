@@ -280,7 +280,7 @@ export class ScenicWorld {
 
   dispose() {
     this.disposeGroup();
-    if (this.group) this.scene?.remove?.(this.group);
+    if (this.group) this.r?.scene?.remove?.(this.group);
     this.world = null;
     this.field = null;
     this.fogUniforms = null;

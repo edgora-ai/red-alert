@@ -977,6 +977,15 @@ body.is-android {
   -webkit-user-select: none;
 }
 
+body.is-mobile input,
+body.is-mobile textarea,
+body.is-android input,
+body.is-android textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
 body.is-mobile #game,
 body.is-android #game {
   touch-action: none;
@@ -1477,19 +1486,25 @@ body.is-android #selinfo {
 
 #mobileMiniToggle {
   position: absolute;
-  top: -4px;
-  left: -4px;
-  width: 22px;
-  height: 22px;
+  top: -8px;
+  left: -8px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  border: 1px solid rgba(118, 210, 255, 0.48);
-  background: rgba(10, 26, 40, 0.92);
+  border: 1px solid rgba(118, 210, 255, 0.56);
+  background: rgba(10, 26, 40, 0.94);
   color: #dff4ff;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   line-height: 1;
   cursor: pointer;
   z-index: 2;
+}
+
+#mobileMiniToggle::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 
 #minimapWrap.mobile-minimap-float.collapsed {
@@ -1501,9 +1516,9 @@ body.is-android #selinfo {
 
 #minimapWrap.mobile-minimap-float.collapsed #mobileMiniToggle {
   position: static;
-  width: 34px;
-  height: 34px;
-  font-size: 15px;
+  width: 42px;
+  height: 42px;
+  font-size: 17px;
 }
 
 /* Slim, non-blocking mobile Onboarding strip & compact EVA toast (safe-lane between left rail & right radar!) */
@@ -2143,6 +2158,22 @@ body.is-android #settings {
   -webkit-overflow-scrolling: touch;
 }
 
+body.is-mobile #mobileSettingsHead,
+body.is-android #mobileSettingsHead {
+  position: sticky;
+  top: -8px;
+  z-index: 4;
+  background: #091422;
+  padding-top: 6px;
+}
+
+body.is-mobile #helpPanel,
+body.is-android #helpPanel,
+body.is-mobile #techTreePanel,
+body.is-android #techTreePanel {
+  padding: max(8px, var(--sat)) max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal)) !important;
+}
+
 body.is-mobile #helpPanel .help-card,
 body.is-android #helpPanel .help-card,
 body.is-mobile #techTreePanel .tt-card,
@@ -2223,13 +2254,20 @@ body.is-android #statsGrid table td {
 body.is-mobile .debrief-actions,
 body.is-android .debrief-actions {
   bottom: 0 !important;
-  justify-content: flex-start !important;
-  flex-wrap: nowrap !important;
-  overflow-x: auto !important;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: 4px;
+  justify-content: center !important;
+  flex-wrap: wrap !important;
+  overflow-x: visible !important;
+  gap: 6px !important;
+  padding: 6px 0 4px;
   background: linear-gradient(180deg, rgba(9, 20, 34, 0), rgba(9, 20, 34, 0.96) 24%);
 }
+
+body.is-mobile .debrief-actions #nextMissionBtn,
+body.is-android .debrief-actions #nextMissionBtn { order: -3; }
+body.is-mobile .debrief-actions #restartBtn,
+body.is-android .debrief-actions #restartBtn { order: -2; }
+body.is-mobile .debrief-actions #backBtn,
+body.is-android .debrief-actions #backBtn { order: -1; }
 
 body.is-mobile .debrief-actions button,
 body.is-android .debrief-actions button {
@@ -2240,16 +2278,58 @@ body.is-android .debrief-actions button {
   min-height: 36px;
 }
 
-/* Secondary dialogs, Lobby cards & Save Slots 640x360 touch ergonomics */
+/* Secondary dialogs, Lobby cards & Save Slots 640x360 touch ergonomics (asymmetric-notch safe!) */
 body.is-mobile dialog,
 body.is-android dialog {
   padding: 0 12px 12px !important;
   clip-path: none !important;
   border-radius: 12px !important;
   max-height: calc(100dvh - 14px - var(--sat) - var(--sab)) !important;
-  max-width: calc(100vw - 16px - var(--sal) - var(--sar)) !important;
+  max-width: calc(100vw - 16px - 2 * max(var(--sal), var(--sar))) !important;
   overflow-y: auto !important;
   -webkit-overflow-scrolling: touch;
+}
+
+body.is-mobile #rosterDialog .seat-head,
+body.is-android #rosterDialog .seat-head {
+  display: none !important;
+}
+
+body.is-mobile #rosterDialog .seat-row,
+body.is-android #rosterDialog .seat-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+  padding: 6px !important;
+}
+
+body.is-mobile #rosterDialog .seat-row > b,
+body.is-android #rosterDialog .seat-row > b {
+  grid-column: 1 / -1;
+  text-align: left;
+  font-size: 11px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid rgba(102, 212, 255, 0.22);
+}
+
+.lan-nick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lan-nick-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #a9d2eb;
+  width: 100%;
+}
+
+.lan-nick-bar input {
+  flex: 1;
+  max-width: 220px;
 }
 
 body.is-mobile dialog .career-head,
@@ -2269,12 +2349,25 @@ body.is-android #closeReplay,
 body.is-mobile #closeLan,
 body.is-android #closeLan,
 body.is-mobile #cancelRoster,
-body.is-android #cancelRoster {
+body.is-android #cancelRoster,
+body.is-mobile #closeHelp,
+body.is-android #closeHelp,
+body.is-mobile #closeTechTree,
+body.is-android #closeTechTree,
+body.is-mobile #closeArena,
+body.is-android #closeArena,
+body.is-mobile .lan-seat-rm,
+body.is-android .lan-seat-rm {
   min-width: 36px !important;
   min-height: 36px !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+body.is-mobile .tt-ftab,
+body.is-android .tt-ftab {
+  min-height: 36px !important;
 }
 
 body.is-mobile .ct-ks-grid,
@@ -2296,6 +2389,14 @@ body.is-android .save-slot-btns button {
   min-width: 32px !important;
   height: 30px !important;
   font-size: 13px !important;
+}
+
+body.is-mobile .save-slot-btns button.armed,
+body.is-android .save-slot-btns button.armed {
+  border-color: #ff6248 !important;
+  background: rgba(176, 36, 24, 0.94) !important;
+  color: #fff !important;
+  font-size: 11px !important;
 }
 
 body.is-mobile .diff-row.campaigns,

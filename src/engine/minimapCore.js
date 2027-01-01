@@ -227,6 +227,7 @@ export function createMinimapCore({
     if (!e.touches?.length) return;
     e.preventDefault?.();
     e.stopPropagation?.();
+    if (dragging && activeTouchId != null) return;
     const t = e.changedTouches?.[0] || e.touches[0];
     activeTouchId = t.identifier ?? null;
     const p = toWorld(t.clientX, t.clientY);
@@ -282,6 +283,7 @@ export function createMinimapCore({
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('mousemove', onWinMove);
     window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
   }
 
   return {
@@ -360,6 +362,7 @@ export function createMinimapCore({
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('mousemove', onWinMove);
         window.removeEventListener('mouseup', onUp);
+        window.removeEventListener('blur', onUp);
       }
     },
   };

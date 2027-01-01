@@ -45,7 +45,7 @@ export function createLobbyShell(app) {
   }
   const manualBtn = document.getElementById('manualBtn');
   const closeHelp = document.getElementById('closeHelp');
-  if (manualBtn) manualBtn.onclick = () => manual?.classList.remove('hidden');
+  if (manualBtn) manualBtn.onclick = () => { if (manual) { manual.hidden = false; manual.classList.remove('hidden'); } };
   if (closeHelp) closeHelp.onclick = () => manual?.classList.add('hidden');
 
   const lobbyFsBtn = document.getElementById('lobbyFsBtn');
@@ -107,9 +107,11 @@ export function createLobbyShell(app) {
         app.sound.musicPaused = true;
         app.sound.applyVolumes?.();
         app.sound._stopActiveVoice?.();
-        app.sound.setSuspended?.(true);
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          app.sound.setSuspended?.(true);
+        }
       }
-      for (const id of ['overlay', 'helpPanel', 'settings', 'superWrap', 'tooltip']) {
+      for (const id of ['overlay', 'helpPanel', 'techTreePanel', 'settings', 'superWrap', 'tooltip']) {
         document.getElementById(id)?.classList?.add('hidden');
       }
       for (const id of [
@@ -277,7 +279,9 @@ export function createLobbyShell(app) {
     const mode = GAME_MODES[document.querySelector('.mode-btn.active').dataset.mode];
     startEl.classList.toggle('classic', !mode.rift);
     startEl.classList.toggle('is-campaign', !!mode.campaign);
-    document.getElementById('riftHelp').hidden = !mode.rift;
+    const riftHelpEl = document.getElementById('riftHelp');
+    if (riftHelpEl) riftHelpEl.hidden = !mode.rift;
+    if (document.getElementById('rosterDialog')?.open) lobby.refresh?.();
     const campPicker = document.getElementById('campaignPicker');
     if (campPicker) campPicker.hidden = !mode.campaign;
     if (mode.campaign) app.career?.renderCampaignDossier();

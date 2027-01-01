@@ -47,12 +47,37 @@ export function createSaveController(app) {
     return true;
   }
 
+  function syncLobbyFromSnapshot(restored) {
+    if (typeof document === 'undefined' || !restored) return;
+    const modeKey = restored.modeKey || 'classic';
+    for (const b of document.querySelectorAll('.mode-btn')) {
+      const on = b.dataset.mode === modeKey;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    if (restored.mission) {
+      for (const b of document.querySelectorAll('.mission-btn')) {
+        const on = b.dataset.mission === restored.mission;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+    }
+    if (restored.map) {
+      for (const b of document.querySelectorAll('.map-btn')) {
+        const on = b.dataset.map === restored.map;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+    }
+  }
+
   function quickLoadMatch(slotId = 'quick') {
     if (app.lockstep) return false;
     const raw = loadSnapshotFromSlot(slotId);
     if (!raw) return false;
     const restored = deserializeMatch(raw);
     if (!restored) return false;
+    syncLobbyFromSnapshot(restored);
     app.startGame(restored);
     app.world?.messages.push({
       side: app.world.localSide,
@@ -71,12 +96,20 @@ export function createSaveController(app) {
     const en = isEn();
     const { match, world, lockstep } = app;
     const canSaveNow = !!(match && world && !world.winner && !world.observing && !world.replaying && !lockstep);
+    const hasQuick = !!loadSnapshotFromStorage();
+    const saveBtn = document.getElementById('saveGameBtn');
+    const loadBtn = document.getElementById('loadGameBtn');
+    if (saveBtn) saveBtn.disabled = !canSaveNow;
+    if (loadBtn) loadBtn.disabled = !!lockstep || !hasQuick;
     const slots = listSnapshotSlots().filter(s => s.slotId !== 'quick');
     host.innerHTML = slots.map((s, idx) => {
       const label = en ? `Slot ${idx + 1}` : `存档位 ${idx + 1}`;
       const mapTag = s.map ? ` · ${locMapName(s.map, s.map, en)}` : '';
+      const modeTxt = en
+        ? (s.modeKey === 'campaign' && s.meta?.label ? locText(s.meta.label) : locModeName(s.modeKey, locText(s.meta?.label || '')))
+        : (s.meta?.label || '');
       const info = s.exists
-        ? `${en ? locModeName(s.modeKey, locText(s.meta?.label || '')) : (s.meta?.label || '')}${mapTag} · ${s.meta?.clock || '00:00'}`
+        ? `${modeTxt}${mapTag} · ${s.meta?.clock || '00:00'}`
         : (en ? 'Empty' : '空槽位');
       return `<div class="save-slot-row" data-slot="${escapeHtml(s.slotId)}">`
         + `<div class="save-slot-meta"><b>${escapeHtml(label)}</b><small>${escapeHtml(info)}</small></div>`
@@ -96,10 +129,12 @@ export function createSaveController(app) {
       delBtn.onclick = () => {
         if (document.body?.classList?.contains('is-mobile') && delBtn.dataset.armed !== '1') {
           delBtn.dataset.armed = '1';
-          delBtn.textContent = en ? 'Sure?' : '确认?';
+          delBtn.classList.add('armed');
+          delBtn.textContent = '✓?';
           setTimeout(() => {
             if (delBtn.isConnected && delBtn.dataset.armed === '1') {
               delete delBtn.dataset.armed;
+              delBtn.classList.remove('armed');
               delBtn.textContent = '×';
             }
           }, 3000);
@@ -118,9 +153,22 @@ export function createSaveController(app) {
     if (!metaEl || !snap) return;
     const modeDef = GAME_MODES[snap.modeKey];
     const modeLabel = isEn()
-      ? locModeName(snap.modeKey, modeDef?.name ? locText(modeDef.name) : 'SAVED MATCH')
+      ? (snap.modeKey === 'campaign' && snap.meta?.label ? locText(snap.meta.label) : locModeName(snap.modeKey, modeDef?.name ? locText(modeDef.name) : 'SAVED MATCH'))
       : (snap.meta?.label || modeDef?.name || '未完成战局');
     metaEl.textContent = `${modeLabel} · ${snap.meta?.clock || '00:00'}`;
+  }
+
+  const flushOnBg = () => {
+    if (app.game?.started) quickSaveMatch(true);
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushOnBg();
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushOnBg);
+    window.__onAndroidBeforeReload = flushOnBg;
   }
 
   game.onQuickSave = () => quickSaveMatch(false);

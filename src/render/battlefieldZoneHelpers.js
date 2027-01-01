@@ -64,11 +64,17 @@ export function syncCraterCoverOverlay(ren, game, w) {
   for (let i = covers.length; i < ren.craterRingPool.length; i++) ren.craterRingPool[i].g.visible = false;
 }
 
+const _livePings = new Set();
+const _liveSmoke = new Set();
+const _liveMines = new Set();
+
 // PR #26 3D 团战战术信号光柱 + 地面波纹 + 漂浮战术图标
 export function syncTeamPings(ren) {
   const w = ren.world;
   ren.pingMeshes ??= new Map();
-  const live = new Set();
+  if (!w.pings?.length && !ren.pingMeshes.size) return;
+  const live = _livePings;
+  live.clear();
   const groundAt = (x, y) => (ren.terrainField ? Math.max(0, ren.terrainField.heightAt(x, y)) : 0);
   for (const p of w.pings || []) {
     if (!(w.spectating || w.replaying) && !w.allied(w.localSide, p.side)) continue;
@@ -143,7 +149,9 @@ export function syncTeamPings(ren) {
 export function syncSmokeClouds(ren) {
   const w = ren.world;
   ren.smokeMeshes ??= new Map();
-  const live = new Set();
+  if (!w.smokeClouds?.length && !ren.smokeMeshes.size) return;
+  const live = _liveSmoke;
+  live.clear();
   const groundAt = (x, y) => (ren.terrainField ? Math.max(0, ren.terrainField.heightAt(x, y)) : 0);
   for (const c of w.smokeClouds || []) {
     const tx = Math.floor(c.x), ty = Math.floor(c.y);
@@ -342,7 +350,9 @@ export function syncDangerTelegraphs(ren) {
 
 export function syncMines(ren, w, groundAt) {
   if (!ren.mineMeshes) ren.mineMeshes = new Map();
-  const live = new Set();
+  if (!w.mines?.length && !ren.mineMeshes.size) return;
+  const live = _liveMines;
+  live.clear();
   const viewer = w.localSide;
   for (const m of w.mines || []) {
     live.add(m.id);

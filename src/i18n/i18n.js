@@ -1109,5 +1109,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
     if (btn) btn.title = enMode ? pair[1] : pair[0];
   }
 
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('fw:lang-change', { detail: { lang: currentLang } }));
+  }
   return L;
 }
