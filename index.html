@@ -781,6 +781,12 @@ window.addEventListener('error', () => {
       <button id="mobileEngBtn" type="button" hidden title="快速选中全部工程兵">🔧 工兵</button>
       <div id="mobilePowerDock" hidden aria-label="Mobile Commander Powers"></div>
       <button id="mobileSpecSpeedBtn" type="button" hidden title="切换观战/回放倍速">⏩ 1×</button>
+      <div id="mobileSpecBar" hidden aria-label="Mobile Spectator Controls">
+        <button id="msRosterBtn" type="button" class="mspec-btn">📊 战况</button>
+        <button id="msCombatBtn" type="button" class="mspec-btn">⚔ 激战</button>
+        <button id="msVisionBtn" type="button" class="mspec-btn">👁 全图</button>
+        <button id="msSpeedBtn" type="button" class="mspec-btn">⏩ 1×</button>
+      </div>
       <div id="mobileTacBar" hidden aria-label="Mobile Multi-Select Rail">
         <button id="mtScreenBtn" type="button" class="mt-btn" title="选中屏内全部作战部队"><span class="mt-ico">📺</span><span class="mt-lbl">屏内</span><i id="mtScreenCount" class="mt-badge"></i></button>
         <button id="mtArmyBtn" type="button" class="mt-btn" title="选中全图作战部队（双击聚焦主力）"><span class="mt-ico">⚔</span><span class="mt-lbl">全军</span><i id="mtArmyCount" class="mt-badge"></i></button>
@@ -793,6 +799,7 @@ window.addEventListener('error', () => {
         </div>
       </div>
       <div id="mobileUnitFilters" hidden aria-label="Selected Unit Type Filter"></div>
+      <div id="mobileSelCard" hidden aria-live="polite"></div>
       <div id="mobileCmdBar" hidden aria-label="Mobile Contextual Action Bar"></div>
       <div id="mobileUnitInfoPop" hidden role="dialog" aria-label="Unit Spec Info"></div>
       <div id="mobileFabWrap" hidden aria-label="Mobile Base and Build Controls">

@@ -11,8 +11,10 @@
 import { BUILDINGS, UNITS, UPGRADES, WEAPONS, HERO_SKILLS, UNIT_SKILLS, TICK_RATE, ECON, buildTicks } from '../config.js';
 import { detectPlatform, triggerHaptic, setKeepScreenOn } from '../platform/runtime.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
+import { getDoctrineProtocol } from '../sim/doctrines.js';
 import { isHarvester, isCommandHub, isEngineer, isTransportUnit, isGarrisonClearer } from '../data/entityTraits.js';
 import { collectDistinctAlerts } from '../input/input.js';
+import { formatDockSingleStatus, buildHoverCardData } from '../ui/hudSelectors.js';
 import { isEn, locArmor, locItemName, locPower, locUpgradeDesc } from '../i18n/i18n.js';
 
 const SHORT_EN_UNIT = {
@@ -38,6 +40,7 @@ export function sanitizeMobilePrompt(text, en = false) {
       .replace(/\s*\(B\/N\/C\/K[^)]*\)/gi, '')
       .replace(/\s*\(right-click[^)]*\)/gi, ' (tap Cancel to exit)')
       .replace(/\s*\(PRESS\s*`[^)]*\)/gi, ' · Tap to Resume')
+      .replace(/Click a seat to focus base,\s*Space for combat/gi, 'Tap Roster for base · Combat to jump')
       .replace(/double-press/gi, 'double-tap')
       .replace(/right-click/gi, 'tap')
       .replace(/left-click/gi, 'tap')
@@ -75,6 +78,7 @@ export function sanitizeMobilePrompt(text, en = false) {
       .replace(/按\s*U\s*键?/g, '点底部「倒车」')
       .replace(/按\s*S\s*键?/g, '点底部「停止」')
       .replace(/按\s*Tab\s*选点释放/g, '点底部「裂变」选点释放')
+      .replace(/点席位定位基地，空格跳转交战区/g, '点底部「战况」看席位，「激战」跳交战区')
       .replace(/空格跳转交战区/g, '点右侧「战况」跳转交战区')
       .replace(/空格/g, '点右侧「战况」')
       .replace(/右键/g, '轻点')
@@ -119,7 +123,7 @@ function buildMobileHelpHtml(en) {
     • 建筑完工自动收起抽屉：支持<b>顶部「⚡ 就近自动放」</b>或手指拖动绿地放置（虚影自动上移防手指遮挡）。</div>`;
 }
 
-function buildItemInfoHtml(item, w, en) {
+function buildItemInfoHtml(item, w, en, readOnly = false) {
   const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
   if (!def) return '';
   const name = locItemName(item, def.name || item, en);
@@ -144,14 +148,17 @@ function buildItemInfoHtml(item, w, en) {
       : def.harvester ? (en ? 'Auto-mines ore veins and returns to Refinery' : '自动开采矿脉并回精炼厂变现')
       : (BUILDINGS[item]?.produces ? (en ? 'Production structure — expands build speed' : '生产设施 · 多座并联加速造兵') : ''));
   const me = w?.localSide;
-  const queued = me ? (w.buildingsOf(me).reduce((s, b) => s + (b.queue || []).filter(q => q === item).length, 0)) : 0;
-  return `<div class="mui-head"><b>${name}</b><button type="button" data-mui="close">✕</button></div>
-    <div class="mui-stats">${stats.join('')}</div>
-    ${desc ? `<p class="mui-desc">${desc}</p>` : ''}
-    <div class="mui-acts">
+  const queued = !readOnly && me ? (w.buildingsOf(me).reduce((s, b) => s + (b.queue || []).filter(q => q === item).length, 0)) : 0;
+  const actsHtml = readOnly
+    ? `<div class="mui-acts"><button type="button" class="mui-cancel" data-mui="close">${en ? 'Close' : '关闭'}</button></div>`
+    : `<div class="mui-acts">
       <button type="button" class="mui-build" data-mui="build" data-item="${item}">${en ? '+ Queue' : '+ 立即建造'}</button>
       ${queued > 0 ? `<button type="button" class="mui-cancel" data-mui="cancel" data-item="${item}">${en ? `− Cancel (${queued})` : `− 取消排队 (${queued})`}</button>` : ''}
     </div>`;
+  return `<div class="mui-head"><b>${name}</b><button type="button" data-mui="close">✕</button></div>
+    <div class="mui-stats">${stats.join('')}</div>
+    ${desc ? `<p class="mui-desc">${desc}</p>` : ''}
+    ${actsHtml}`;
 }
 
 export function createMobileShell(app) {
@@ -184,6 +191,7 @@ export function createMobileShell(app) {
   const addBtn = $('mtAddBtn');
   const groupsBar = $('mobileGroupsBar');
   const filtersEl = $('mobileUnitFilters');
+  const selCardEl = $('mobileSelCard');
   const cmdBarEl = $('mobileCmdBar');
   const modeBannerEl = $('mobileModeBanner');
   const modeTextEl = $('mobileModeText');
@@ -195,6 +203,11 @@ export function createMobileShell(app) {
   const engBtn = $('mobileEngBtn');
   const powerDockEl = $('mobilePowerDock');
   const specSpeedBtn = $('mobileSpecSpeedBtn');
+  const specBarEl = $('mobileSpecBar');
+  const msRosterBtn = $('msRosterBtn');
+  const msCombatBtn = $('msCombatBtn');
+  const msVisionBtn = $('msVisionBtn');
+  const msSpeedBtn = $('msSpeedBtn');
   const unitInfoPop = $('mobileUnitInfoPop');
   const portraitGuard = $('mobilePortraitGuard');
   const mpgContinueBtn = $('mpgContinueBtn');
@@ -234,6 +247,9 @@ export function createMobileShell(app) {
   let lastPlacing = null;
   let lastStarted = false;
   let lastCmdSig = '';
+  let lastCmdIdsKey = '';
+  let lastSelCardSig = '';
+  let inspectTarget = null; // { id, until }
   let lastPowerSig = '';
   let lastFilterSig = '';
   let batchQty = 1;
@@ -355,9 +371,15 @@ export function createMobileShell(app) {
   const onItemInfoEv = e => {
     const item = e?.detail?.item;
     if (!item || !unitInfoPop || !app.world) return;
-    unitInfoPop.innerHTML = buildItemInfoHtml(item, app.world, isEn());
+    unitInfoPop.innerHTML = buildItemInfoHtml(item, app.world, isEn(), !!e?.detail?.readOnly);
     unitInfoPop.hidden = false;
     triggerHaptic('select');
+  };
+  const onInspectEv = e => {
+    const id = e?.detail?.entityId;
+    if (id == null) return;
+    inspectTarget = { id, until: performance.now() + 3600 };
+    syncUi();
   };
 
   // Delegated long-press (380ms) on #buildgrid cards -> open touch Unit/Building Spec Sheet
@@ -469,7 +491,59 @@ export function createMobileShell(app) {
     triggerHaptic('tap');
   });
 
-  // Mobile Spectator / Replay speed toggle (replaces hidden #scoreBtn SPEC pill)
+  // Mobile Spectator bottom toolbar (Roster / Combat Hotspot / Vision Cycle / Speed)
+  msRosterBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    app.ui?.scoreboard?.setOpen?.(true);
+    app.ui?.scoreboard?.update?.();
+    setDrawerOpen(true);
+    triggerHaptic('tap');
+    syncUi();
+  });
+  msCombatBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    const w = app.world;
+    if (!w || !app.camera) return;
+    const hot = [...w.entities.values()].find(ent => !ent.dead && ent.targetId != null)
+      || [...w.entities.values()].find(ent => !ent.dead && ent.kind === 'unit' && ent.weapon);
+    if (hot) {
+      app.camera.x = hot.x;
+      app.camera.y = hot.y;
+      app.renderer?.cancelCameraFocus?.();
+      app.renderer?.snapCamera?.();
+      app.game.userCam = true;
+      app.minimap?.pingFocus?.(hot.x, hot.y, '#ff6852');
+    }
+    triggerHaptic('tap');
+  });
+  msVisionBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    const w = app.world;
+    if (!w) return;
+    const sides = (w.seats || []).map(s => s.side);
+    const cur = w.observerVision || null;
+    const idx = cur ? sides.indexOf(cur) : -1;
+    w.observerVision = idx + 1 < sides.length ? sides[idx + 1] : null;
+    triggerHaptic('tap');
+    syncUi();
+  });
+  msSpeedBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    if (app.game) app.game.speedIdx = (app.game.speedIdx + 1) % app.game.SPEEDS.length;
+    triggerHaptic('tap');
+    syncUi();
+  });
+  // Auto-close mobile drawer when tapping a seat row inside #battleRoster so camera jump is visible
+  if (isTouchUi) {
+    $('battleRoster')?.addEventListener('click', e => {
+      if (e.target?.closest?.('button[data-side], tr[data-side], .sb-row[data-side]')) {
+        setDrawerOpen(false);
+        triggerHaptic('tap');
+      }
+    });
+  }
+
+  // Legacy spectator speed button fallback
   specSpeedBtn?.addEventListener('click', e => {
     e.stopPropagation();
     if (app.replayPlayer && app.replay?.cycleSpeed) {
@@ -596,7 +670,7 @@ export function createMobileShell(app) {
       w.issueCommand(me, { type: 'surge' });
       triggerHaptic('heavy');
     } else if (cmd === 'doctrine') {
-      $('doctrineBtn')?.click();
+      w.issueCommand(me, { type: 'doctrineProtocol' });
       triggerHaptic('heavy');
     }
     syncUi();
@@ -984,12 +1058,10 @@ export function createMobileShell(app) {
     if (surgePct >= 100 && !surgeActive) {
       pills.push({ id: 'surge', icon: '🔥', lbl: en ? 'SURGE!' : '战术狂热!', cls: 'ready pulse surge' });
     }
-    const docBtn = $('doctrineBtn');
-    const docWrap = $('doctrineWrap');
-    if (docWrap && !docWrap.hidden && docBtn && docBtn.classList.contains('ready')) {
-      const rawDoc = ($('doctrineLabel')?.textContent || (en ? 'Protocol' : '王牌协议')).trim();
-      const dLbl = en ? rawDoc.split(/\s+/)[0].slice(0, 8) : rawDoc.slice(0, 4);
-      pills.push({ id: 'doctrine', icon: $('doctrineIcon')?.textContent || '💎', lbl: dLbl, cls: 'ready doctrine' });
+    const docSt = (!w.observing && !w.replaying && !w.rift) ? getDoctrineProtocol(w, me) : null;
+    if (docSt && docSt.ready && docSt.activeTicks <= 0 && !app.game?.paused) {
+      const dLbl = en ? docSt.spec.shortEn.split(/\s+/)[0].slice(0, 8) : docSt.spec.shortZh.slice(0, 4);
+      pills.push({ id: 'doctrine', icon: docSt.spec.icon || '💎', lbl: dLbl, cls: 'ready doctrine' });
     }
     const powers = factionPowers(w.sides?.[me]?.faction || 'player') || [];
     powers.forEach((p, idx) => {
@@ -1015,6 +1087,71 @@ export function createMobileShell(app) {
       .join('');
   }
 
+  function syncCmdBarScrollAffordance() {
+    if (!cmdBarEl || cmdBarEl.hidden) return;
+    const maxScroll = Math.max(0, cmdBarEl.scrollWidth - cmdBarEl.clientWidth);
+    cmdBarEl.classList.toggle('can-scroll-left', cmdBarEl.scrollLeft > 4);
+    cmdBarEl.classList.toggle('can-scroll-right', maxScroll - cmdBarEl.scrollLeft > 4);
+  }
+  cmdBarEl?.addEventListener('scroll', syncCmdBarScrollAffordance, { passive: true });
+
+  function renderSelCard(w, selUnits, selBlds, en) {
+    if (!selCardEl) return;
+    const totalSel = selUnits.length + selBlds.length;
+    if (totalSel > 0) inspectTarget = null;
+    let html = '';
+    let tone = 'ally';
+    let hpPct = 100;
+    if (totalSel === 1) {
+      const e = selUnits[0] || selBlds[0];
+      const st = formatDockSingleStatus(w, e, en);
+      hpPct = Math.max(0, Math.min(100, Math.round((e.hp / Math.max(1, e.maxHp)) * 100)));
+      const extras = [];
+      if (e.kind === 'unit' && UNITS[e.type]?.transportCap) {
+        extras.push(`🚤 ${e.cargo?.length || 0}/${UNITS[e.type].transportCap}`);
+      }
+      if (e.kind === 'building' && BUILDINGS[e.type]?.garrisonCap) {
+        extras.push(`🏰 ${e.garrison?.length || 0}/${BUILDINGS[e.type].garrisonCap}`);
+      }
+      if (e.kind === 'building' && e.queue?.length) {
+        const qItem = e.queue[0];
+        const qDef = UNITS[qItem] || BUILDINGS[qItem] || UPGRADES[qItem];
+        const qTot = qDef ? buildTicks(qDef) : 0;
+        const qPct = qTot > 0 ? Math.min(99, Math.round(((e.progress || 0) / qTot) * 100)) : 0;
+        const qName = locItemName(qItem, qDef?.name || qItem, en);
+        extras.push(`⚙ ${qName} ${qPct}%${e.queue.length > 1 ? ` ×${e.queue.length}` : ''}`);
+      } else if (e.kind === 'building' && (e.type === 'barracks' || e.type === 'factory')) {
+        extras.push(en ? '⚑ Tap map: Rally' : '⚑ 点地图设集结');
+      }
+      const meta = [st.meta, ...extras].filter(Boolean).join(' · ');
+      html = `<div class="msc-top"><b>${st.title}</b><span>${meta}</span></div><div class="msc-bar"><i style="width:${hpPct}%"></i></div>`;
+    } else if (totalSel === 0 && inspectTarget && performance.now() < inspectTarget.until) {
+      const ent = w.entities.get(inspectTarget.id);
+      if (ent && !ent.dead) {
+        const hc = buildHoverCardData(w, ent, en);
+        if (hc) {
+          tone = hc.tone || 'neutral';
+          hpPct = hc.hpPct ?? 100;
+          const meta = [hc.hpText, hc.roleText || hc.sub, hc.tip].filter(Boolean).join(' · ');
+          html = `<div class="msc-top"><b>${hc.title}</b><span>${meta}</span></div><div class="msc-bar"><i style="width:${hpPct}%"></i></div>`;
+        }
+      } else {
+        inspectTarget = null;
+      }
+    }
+    if (!html) {
+      selCardEl.hidden = true;
+      lastSelCardSig = '';
+      return;
+    }
+    const sig = `${tone}:${hpPct}:${html}`;
+    selCardEl.hidden = false;
+    if (sig === lastSelCardSig) return;
+    lastSelCardSig = sig;
+    selCardEl.className = `tone-${tone}${hpPct <= 35 ? ' low-hp' : ''}`;
+    selCardEl.innerHTML = html;
+  }
+
   function renderContextualCmdBar(w, input, selUnits, selBlds, idleCombatCount, en) {
     if (!cmdBarEl) return;
     const isRift = !!w.rift;
@@ -1025,18 +1162,30 @@ export function createMobileShell(app) {
       const hasArmor = selUnits.some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
       const hasSmoke = selUnits.some(u => UNIT_SKILLS.smoke?.units?.includes(u.type));
       const heroes = selUnits.filter(u => HERO_SKILLS[u.type]);
-      const deployable = selUnits.some(u =>
-        u.type === 'mcv'
-        || UNIT_SKILLS.siege.units.includes(u.type)
-        || (UNITS[u.type]?.transportCap && (u.cargo?.length || 0) > 0)
-        || isEngineer(u)
-        || (isHarvester(u) && (u.load || 0) > 0)
-      );
-      const deployLbl = selUnits.some(u => isEngineer(u)) && !selUnits.some(u => u.type === 'mcv' || UNIT_SKILLS.siege.units.includes(u.type))
-        ? (en ? 'Mine' : '埋雷')
-        : selUnits.every(u => isHarvester(u))
-          ? (en ? 'Return' : '返矿')
-          : (en ? 'Deploy' : '展开');
+      const loadedTransports = selUnits.filter(u => UNITS[u.type]?.transportCap && (u.cargo?.length || 0) > 0);
+      const siegeUnits = selUnits.filter(u => UNIT_SKILLS.siege.units.includes(u.type));
+      const engUnits = selUnits.filter(u => isEngineer(u));
+      const deployable = selUnits.some(u => u.type === 'mcv' || (isHarvester(u) && (u.load || 0) > 0))
+        || loadedTransports.length > 0 || siegeUnits.length > 0 || engUnits.length > 0;
+      let deployLbl = en ? 'Deploy' : '展开';
+      let deployCls = 'ready';
+      if (loadedTransports.length > 0 && !selUnits.some(u => u.type === 'mcv')) {
+        const cargoN = loadedTransports.reduce((s, u) => s + (u.cargo?.length || 0), 0);
+        deployLbl = en ? `Unload ${cargoN}` : `卸员 ${cargoN}`;
+      } else if (siegeUnits.length > 0 && !selUnits.some(u => u.type === 'mcv')) {
+        const allSieged = siegeUnits.every(u => u.sieged);
+        deployLbl = allSieged ? (en ? 'Pack' : '收起') : (en ? 'Siege' : '架设');
+      } else if (engUnits.length > 0 && !selUnits.some(u => u.type === 'mcv')) {
+        const minMineCd = Math.min(...engUnits.map(u => u.mineCd || 0));
+        if (minMineCd > 0) {
+          deployLbl = `${Math.ceil(minMineCd / TICK_RATE)}s`;
+          deployCls = 'dim';
+        } else {
+          deployLbl = en ? 'Mine' : '埋雷';
+        }
+      } else if (selUnits.every(u => isHarvester(u))) {
+        deployLbl = en ? 'Return' : '返矿';
+      }
       const hasWounded = selUnits.some(u => u.hp < u.maxHp * 0.65);
       const isHolding = selUnits.some(u => u.order?.type === 'hold');
 
@@ -1049,7 +1198,7 @@ export function createMobileShell(app) {
         buttons.push({ id: 'hero', icon: '⚡', lbl: cdStr, cls: minCd <= 0 ? 'ready' : 'dim' });
       }
       if (deployable) {
-        buttons.push({ id: 'deploy', icon: '⚙', lbl: deployLbl, cls: 'ready' });
+        buttons.push({ id: 'deploy', icon: '⚙', lbl: deployLbl, cls: deployCls });
       }
       if (hasSmoke) {
         const cd = Math.min(...selUnits.filter(u => UNIT_SKILLS.smoke?.units?.includes(u.type)).map(u => u.smokeCd || 0));
@@ -1075,7 +1224,7 @@ export function createMobileShell(app) {
       const hasProd = selBlds.some(b => (BUILDINGS[b.type]?.produces || isCommandHub(b)) && ((b.queue?.length || 0) > 0 || !!b.prodPaused));
       const isUnitProd = selBlds.some(b => b.type === 'barracks' || b.type === 'factory');
       const hasRally = selBlds.some(b => !!b.rally);
-      const canPower = selBlds.some(b => (BUILDINGS[b.type]?.power || 0) < 0);
+      const canPower = selBlds.some(b => !isCommandHub(b) && (BUILDINGS[b.type]?.power || 0) < 0);
       const sellable = selBlds.some(b => !BUILDINGS[b.type]?.neutral);
       const sellArmed = performance.now() <= sellArmedUntil;
 
@@ -1100,15 +1249,33 @@ export function createMobileShell(app) {
     if (!buttons.length) {
       cmdBarEl.hidden = true;
       lastCmdSig = '';
+      lastCmdIdsKey = '';
       return;
     }
     const sig = buttons.map(b => `${b.id}:${b.lbl}:${b.cls}`).join('|');
     cmdBarEl.hidden = false;
-    if (sig === lastCmdSig) return;
+    if (sig === lastCmdSig) { syncCmdBarScrollAffordance(); return; }
     lastCmdSig = sig;
+    const idsKey = buttons.map(b => b.id).join(',');
+    if (idsKey === lastCmdIdsKey && cmdBarEl.children.length === buttons.length) {
+      // Patch labels & classes in-place so live 1s cooldown ticks never cancel active taps or reset scrollLeft
+      for (let i = 0; i < buttons.length; i++) {
+        const b = buttons[i];
+        const el = cmdBarEl.children[i];
+        el.className = `mcmd-btn ${b.cls}`.trim();
+        const lblEl = el.querySelector('.mcmd-lbl');
+        if (lblEl && lblEl.textContent !== b.lbl) lblEl.textContent = b.lbl;
+      }
+      syncCmdBarScrollAffordance();
+      return;
+    }
+    const prevScroll = cmdBarEl.scrollLeft;
+    lastCmdIdsKey = idsKey;
     cmdBarEl.innerHTML = buttons
       .map(b => `<button type="button" class="mcmd-btn ${b.cls}" data-mcmd="${b.id}"><span class="mcmd-ico">${b.icon}</span><span class="mcmd-lbl">${b.lbl}</span></button>`)
       .join('');
+    cmdBarEl.scrollLeft = Math.min(prevScroll, Math.max(0, cmdBarEl.scrollWidth - cmdBarEl.clientWidth));
+    syncCmdBarScrollAffordance();
   }
 
   function syncThumbGroups(world, input, selection) {
@@ -1221,14 +1388,18 @@ export function createMobileShell(app) {
       if (clean !== aimEl.textContent) aimEl.textContent = clean;
     }
 
+    const isWatching = !!(game?.started && world && !world.winner && (world.observing || world.replaying));
+    const isPureSpectate = !!(game?.started && world && !world.winner && world.observing && !world.replaying);
     const mqMacro = $('mqMacroBtn');
     if (mqMacro) {
+      mqMacro.hidden = isWatching;
       const on = $('autoMacroBtn')?.classList?.contains('active');
       mqMacro.classList.toggle('active', !!on);
       mqMacro.textContent = en ? (on ? '🤖 Auto ON' : '🤖 Auto') : (on ? '🤖 副官 开' : '🤖 副官');
     }
     const mqSlow = $('mqSlowBtn');
     if (mqSlow) {
+      mqSlow.hidden = isWatching;
       const on = $('slowMoBtn')?.classList?.contains('active');
       mqSlow.classList.toggle('active', !!on);
     }
@@ -1256,7 +1427,6 @@ export function createMobileShell(app) {
     }
 
     const rosterVisible = !!(app.ui?.scoreboard?.board && !app.ui.scoreboard.board.hidden);
-    const isWatching = !!(game?.started && world && !world.winner && (world.observing || world.replaying));
     if (drawerTitle) {
       const t = rosterVisible ? (en ? '📊 Battle Status' : '📊 战场战况') : (en ? '🏗 Build & Train' : '🏗 建造与生产');
       if (drawerTitle.textContent !== t) drawerTitle.textContent = t;
@@ -1276,12 +1446,18 @@ export function createMobileShell(app) {
       if (setTitle.textContent !== st) setTitle.textContent = st;
     }
 
-    // Compact spectator/replay speed pill when watching a match
-    if (specSpeedBtn) {
-      specSpeedBtn.hidden = !isWatching;
-      if (isWatching) {
-        const spd = app.replayPlayer ? (app.replay?.getSpeed?.() || 1) : (game.SPEEDS?.[game.speedIdx] || 1);
-        specSpeedBtn.textContent = `⏩ ${spd}×`;
+    // Spectator bottom bar (replaces buried #mobileSpecSpeedBtn; Replay uses #replayBar's own controls)
+    if (specSpeedBtn) specSpeedBtn.hidden = true;
+    if (specBarEl) {
+      specBarEl.hidden = !isPureSpectate;
+      if (isPureSpectate) {
+        const spd = game.SPEEDS?.[game.speedIdx] || 1;
+        const obs = world.observerVision;
+        const visTxt = obs ? (en ? `👁 ${obs}` : `👁 视野`) : (en ? '👁 Full' : '👁 全图');
+        if (msRosterBtn) msRosterBtn.textContent = en ? '📊 Roster' : '📊 战况';
+        if (msCombatBtn) msCombatBtn.textContent = en ? '⚔ Action' : '⚔ 激战';
+        if (msVisionBtn) msVisionBtn.textContent = visTxt;
+        if (msSpeedBtn) msSpeedBtn.textContent = `⏩ ${spd}×`;
       }
     }
 
@@ -1291,6 +1467,7 @@ export function createMobileShell(app) {
     if (camResetBtn) camResetBtn.hidden = !(game?.started && app.camera && Math.abs((app.camera.yaw ?? 0.45) - 0.45) > 0.08);
     if (minimapWrap) minimapWrap.hidden = !game?.started;
     if (!activeMatch) {
+      if (selCardEl) selCardEl.hidden = true;
       if (cmdBarEl) cmdBarEl.hidden = true;
       if (powerDockEl) powerDockEl.hidden = true;
       if (filtersEl) filtersEl.hidden = true;
@@ -1402,6 +1579,10 @@ export function createMobileShell(app) {
     const evaEl = $('evaComms');
     const evaShowing = !!(evaEl && !evaEl.hidden && !evaEl.classList.contains('hidden'));
     const bannerShowing = !!(modeBannerEl && !modeBannerEl.hidden);
+    const dramaShowing = !!['dramaBanner', 'bossBar'].some(id => {
+      const el = $(id);
+      return el && !el.hidden && !el.classList.contains('hidden');
+    });
     const pickerShowing = !!['tacticalPicker', 'modulePicker'].some(id => {
       const el = $(id);
       return el && !el.hidden && !el.classList.contains('hidden');
@@ -1411,11 +1592,12 @@ export function createMobileShell(app) {
       return el && !el.hidden && !el.classList.contains('hidden');
     }) || !!world.rift;
     if (typeof document !== 'undefined' && document.body) {
-      // Only hide Onboarding during transient EVA/ModeBanner/Picker; let it show cleanly at bottom in Prologue/Survival/Rift!
-      document.body.classList.toggle('mobile-top-busy', evaShowing || bannerShowing || pickerShowing);
+      // Only hide Onboarding during transient EVA/Drama/Boss/ModeBanner/Picker; keep it readable below mode HUD otherwise
+      document.body.classList.toggle('mobile-top-busy', evaShowing || bannerShowing || pickerShowing || dramaShowing);
       document.body.classList.toggle('mobile-onboard-bottom', topOccupiedByMode);
       document.body.classList.toggle('mobile-banner-active', bannerShowing);
       document.body.classList.toggle('mobile-rift-mode', !!world.rift);
+      document.body.classList.toggle('mobile-campaign-mode', !!world.campaignState);
     }
 
     // Left-thumb 4-button Multi-Select Rail + 3-slot Thumb Control Groups
@@ -1480,6 +1662,7 @@ export function createMobileShell(app) {
     const selBlds = input ? input.selectedBuildings() : [];
     renderPowerDock(world, me, en);
     renderUnitFilters(world, input, selUnits, en, !!world.rift);
+    renderSelCard(world, selUnits, selBlds, en);
     renderContextualCmdBar(world, input, selUnits, selBlds, idleCombatCount, en);
   }
 
@@ -1574,6 +1757,7 @@ export function createMobileShell(app) {
     window.__onAndroidBack = handleAndroidBack;
     window.addEventListener('fw:touchmode', syncUi);
     window.addEventListener('fw:mobile-item-info', onItemInfoEv);
+    window.addEventListener('fw:mobile-inspect', onInspectEv);
   }
 
   let evaObs = null;
@@ -1619,6 +1803,7 @@ export function createMobileShell(app) {
         if (window.__onAndroidBack === handleAndroidBack) window.__onAndroidBack = null;
         window.removeEventListener('fw:touchmode', syncUi);
         window.removeEventListener('fw:mobile-item-info', onItemInfoEv);
+        window.removeEventListener('fw:mobile-inspect', onInspectEv);
       }
       setKeepScreenOn(false);
     },

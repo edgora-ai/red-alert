@@ -47,10 +47,22 @@ import kotlin.math.roundToInt
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var webViewDestroyed = false
     private var lastBackPressMs = 0L
     private var lastDisplayRotation = -1
     private var displayListener: DisplayManager.DisplayListener? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val state = when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> "loss"
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> "duck"
+            AudioManager.AUDIOFOCUS_GAIN -> "gain"
+            else -> return@OnAudioFocusChangeListener
+        }
+        evalJsSafely("try{window.__onAndroidAudioFocus&&window.__onAndroidAudioFocus('$state');}catch(e){}")
+    }
 
     @Volatile private var safeTopDp = 0
     @Volatile private var safeBottomDp = 0
@@ -130,8 +142,8 @@ class MainActivity : AppCompatActivity() {
             allowContentAccess = false
             builtInZoomControls = false
             displayZoomControls = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString = "$userAgentString FutureWarAndroid/1.1"
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            userAgentString = "$userAgentString FutureWarAndroid/${appVersionName()}"
         }
 
         webView.webChromeClient = WebChromeClient()
@@ -163,6 +175,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 runOnUiThread {
+                    webViewDestroyed = true
                     runCatching {
                         (view.parent as? ViewGroup)?.removeView(view)
                         view.destroy()
@@ -174,10 +187,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(AndroidNativeBridge(), "AndroidNative")
-        webView.loadUrl("https://$APP_HOST/index.html")
+        val initialQuery = extractDeepLinkQuery(intent)
+        val startUrl = if (initialQuery.isNotEmpty()) "https://$APP_HOST/index.html?$initialQuery" else "https://$APP_HOST/index.html"
+        webView.loadUrl(startUrl)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (webViewDestroyed) {
+                    finish()
+                    return
+                }
                 webView.evaluateJavascript(
                     "(function(){ try { return !!(window.__onAndroidBack && window.__onAndroidBack()); } catch(e){ return false; } })()"
                 ) { result ->
@@ -198,13 +217,52 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val query = extractDeepLinkQuery(intent)
+        if (query.isNotEmpty() && !webViewDestroyed) {
+            webView.loadUrl("https://$APP_HOST/index.html?$query")
+        }
+    }
+
+    private fun extractDeepLinkQuery(src: Intent?): String {
+        val uri = src?.data ?: return ""
+        val allowed = setOf("p2p", "lan", "ws", "seed", "mode", "map", "diff", "fund", "grace", "mut", "faction", "doctrine", "lang")
+        val pairs = mutableListOf<String>()
+        runCatching {
+            for (k in uri.queryParameterNames) {
+                if (k !in allowed) continue
+                val v = uri.getQueryParameter(k) ?: continue
+                pairs.add("${android.net.Uri.encode(k)}=${android.net.Uri.encode(v)}")
+            }
+        }
+        return pairs.joinToString("&")
+    }
+
+    private fun appVersionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0"
+    }.getOrDefault("1.2.0")
+
+    private fun appVersionCode(): Long = runCatching {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+    }.getOrDefault(3L)
+
+    private fun evalJsSafely(js: String) {
+        if (webViewDestroyed || !::webView.isInitialized) return
+        webView.post {
+            if (!webViewDestroyed) runCatching { webView.evaluateJavascript(js, null) }
+        }
+    }
+
     private fun pushSafeInsetsToJs() {
         val js = "try{var r=document.documentElement.style;" +
             "r.setProperty('--sat','${safeTopDp}px');" +
             "r.setProperty('--sab','${safeBottomDp}px');" +
             "r.setProperty('--sal','${safeLeftDp}px');" +
             "r.setProperty('--sar','${safeRightDp}px');}catch(e){}"
-        webView.post { webView.evaluateJavascript(js, null) }
+        evalJsSafely(js)
     }
 
     private fun applyImmersiveMode() {
@@ -230,7 +288,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        webView.resumeTimers()
+        if (!webViewDestroyed) runCatching { webView.resumeTimers() }
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null && displayListener == null) {
             lastDisplayRotation = currentDisplayRotation()
@@ -242,11 +300,11 @@ class MainActivity : AppCompatActivity() {
                     if (rot != lastDisplayRotation) {
                         lastDisplayRotation = rot
                         applyImmersiveMode()
-                        ViewCompat.requestApplyInsets(webView)
+                        if (!webViewDestroyed) ViewCompat.requestApplyInsets(webView)
                     }
                 }
             }
-            dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+            dm.registerDisplayListener(listener, mainHandler)
             displayListener = listener
         }
     }
@@ -262,6 +320,7 @@ class MainActivity : AppCompatActivity() {
                 .setAudioAttributes(attrs)
                 .setAcceptsDelayedFocusGain(false)
                 .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(audioFocusListener, mainHandler)
                 .build()
         }
         audioFocusRequest?.let { runCatching { am.requestAudioFocus(it) } }
@@ -276,15 +335,19 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         requestGameAudioFocus()
         applyImmersiveMode()
-        ViewCompat.requestApplyInsets(webView)
-        webView.onResume()
-        webView.evaluateJavascript("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('resume');}catch(e){}", null)
+        if (!webViewDestroyed) {
+            ViewCompat.requestApplyInsets(webView)
+            runCatching { webView.onResume() }
+            evalJsSafely("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('resume');}catch(e){}")
+        }
     }
 
     override fun onPause() {
         abandonGameAudioFocus()
-        webView.evaluateJavascript("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}", null)
-        webView.onPause()
+        if (!webViewDestroyed) {
+            evalJsSafely("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}")
+            runCatching { webView.onPause() }
+        }
         super.onPause()
     }
 
@@ -292,7 +355,7 @@ class MainActivity : AppCompatActivity() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         displayListener?.let { dm?.unregisterDisplayListener(it) }
         displayListener = null
-        webView.pauseTimers()
+        if (!webViewDestroyed) runCatching { webView.pauseTimers() }
         super.onStop()
     }
 
@@ -306,11 +369,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        abandonGameAudioFocus()
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         displayListener?.let { dm?.unregisterDisplayListener(it) }
         displayListener = null
-        webView.removeJavascriptInterface("AndroidNative")
-        webView.destroy()
+        if (!webViewDestroyed && ::webView.isInitialized) {
+            webViewDestroyed = true
+            runCatching {
+                webView.removeJavascriptInterface("AndroidNative")
+                webView.stopLoading()
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            }
+        }
         super.onDestroy()
     }
 
@@ -366,6 +437,8 @@ class MainActivity : AppCompatActivity() {
                 put("safeBottom", safeBottomDp)
                 put("safeLeft", safeLeftDp)
                 put("safeRight", safeRightDp)
+                put("versionName", appVersionName())
+                put("versionCode", appVersionCode())
             }.toString()
         }
 

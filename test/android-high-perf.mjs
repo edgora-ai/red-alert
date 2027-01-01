@@ -30,6 +30,9 @@ import {
   stepThermalFpsGovernor,
 } from '../src/render/mobilePerf.js';
 import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
+import { buildP2pInviteUrl } from '../src/net/p2pClient.js';
+import { locText } from '../src/i18n/i18n.js';
+import { Sound } from '../src/audio/audio.js';
 import { createMatch } from '../src/sim/match.js';
 import { Input } from '../src/input/input.js';
 import { sanitizeMobilePrompt } from '../src/app/mobileShell.js';
@@ -609,4 +612,78 @@ test('Android Round 4: Native clipboard/poster bridge, minimapLeftCommand guards
   assert.match(renSrc, /this\.lowfx\s*=\s*this\.quality\.id\s*===\s*'low'/);
   assert.doesNotMatch(renSrc, /this\.lowfx\s*=\s*!this\.quality\.postfx/);
   assert.doesNotMatch(renSrc, /c\.addScaledVector\(/, 'THREE.Color has no addScaledVector; PMREM buildEnvironment must not silently throw');
+});
+
+// 9. Round 5 Regressions: Survival TacticalPicker & Doctrine on Mobile, AudioFocus/Interrupted Guard, Deep-Link URLs & Touch Micro
+test('Android Round 5: Mobile tacticalPicker/doctrine, AudioFocus/interrupted anti-spam, deep-links, touch double-tap & EN CJK purity', () => {
+  // 1) hudPanels.js invokes updateDoctrineProtocol & updateTacticalPicker in mobile branch
+  const panelsSrc = readFileSync(join(ROOT, 'src/ui/hudPanels.js'), 'utf8');
+  assert.match(panelsSrc, /updateDoctrineProtocol\(ui\)/);
+  assert.match(panelsSrc, /updateTacticalPicker\(ui\)/);
+
+  // 2) Android native APK uses futurewar://play deep link instead of unroutable appassets.androidplatform.net
+  const p2pUrl = buildP2pInviteUrl('FWP1:TEST', 'https://appassets.androidplatform.net/index.html');
+  assert.equal(p2pUrl, 'futurewar://play?p2p=FWP1%3ATEST');
+  const webUrl = buildP2pInviteUrl('FWP1:TEST', 'https://example.com/game/');
+  assert.equal(webUrl, 'https://example.com/game/?p2p=FWP1%3ATEST');
+
+  // 3) MainActivity.kt & Manifest Round 5 contracts
+  const kt = readFileSync(join(ROOT, 'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt'), 'utf8');
+  const manifest = readFileSync(join(ROOT, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  assert.match(kt, /OnAudioFocusChangeListener/);
+  assert.match(kt, /__onAndroidAudioFocus/);
+  assert.match(kt, /override fun onNewIntent/);
+  assert.match(kt, /webViewDestroyed/);
+  assert.match(kt, /MIXED_CONTENT_ALWAYS_ALLOW/);
+  assert.match(manifest, /android:scheme="futurewar"/);
+
+  // 4) Audio setSuspended anti-spam + interrupted state + external ducking
+  let resumeCalls = 0;
+  const fakeCtx = {
+    state: 'interrupted',
+    currentTime: 0,
+    resume() { resumeCalls++; return Promise.resolve(); },
+    suspend() { this.state = 'suspended'; return Promise.resolve(); },
+  };
+  const snd = new Sound();
+  snd.ctx = fakeCtx;
+  snd.master = { gain: { value: 1 } };
+  snd.setExternalDuck(true);
+  assert.equal(snd.master.gain.value, 0.25, 'external duck should attenuate master gain to 0.25');
+  snd.setExternalDuck(false);
+  assert.equal(snd.master.gain.value, 1, 'releasing external duck restores master gain');
+  // Rapidly calling setSuspended(false) inside 60fps loop must NOT spam ctx.resume()
+  snd.setSuspended(false);
+  snd.setSuspended(false);
+  snd.setSuspended(false);
+  assert.equal(resumeCalls, 1, 'setSuspended(false) must coalesce rapid calls via cooldown/in-flight guard');
+
+  // 5) Touch micro: double-tap friendly unit near melee enemy selects same-type instead of attacking enemy
+  const { world, renderer, game, input } = createInputHarness(0.45);
+  const a1 = world.addUnit('player', 'cheetah', 48, 48);
+  const a2 = world.addUnit('player', 'cheetah', 45, 48);
+  const foeNear = world.addUnit('enemy', 'tyrant', 48.6, 48.1);
+  world.updateFog?.();
+  const p1 = renderer.worldToScreen(a1.x, 0.35, a1.y);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: p1.x, clientY: p1.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: p1.x, clientY: p1.y }] });
+  assert.equal(game.selection.has(a1.id), true);
+  // Tap 2 within 420ms on same pixel must NOT be hijacked by nearby enemy
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: p1.x, clientY: p1.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: p1.x, clientY: p1.y }] });
+  assert.equal(game.selection.has(a1.id), true);
+  assert.equal(game.selection.has(a2.id), true, 'double-tap friendly near enemy must select all same-type on screen');
+  assert.notEqual(a1.targetId, foeNear.id, 'double-tap must not issue unintended attack on adjacent enemy');
+  input.destroy();
+
+  // 6) EN CJK purity for tactical choice header/subtitle & hero spawn titles
+  for (const zh of [
+    '战区战术增援抉择',
+    '点选一项立即生效的战场扭转指令（不暂停战斗）',
+    '✦ 传奇英雄就位 · 光棱指挥官',
+    '✦ 传奇英雄就位 · 磁暴突击英雄',
+  ]) {
+    const enStr = locText(zh, true);
+    assert.ok(!/[\u4e00-\u9fff]/.test(enStr), `EN leak for "${zh}": got "${enStr}"`);
+  }
 });

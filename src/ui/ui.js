@@ -603,9 +603,10 @@ export class UI {
     const msgs = w.messages.filter(m => m.side === me);
     w.messages.length = 0;
     if (w.observing) {
+      const mob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
       this.el.msg.textContent = isEn()
-        ? (w.spectating ? 'Spectating · Click a seat to focus base, Space for combat' : 'Eliminated · Spectating allied forces')
-        : (w.spectating ? '全图观战 · 点席位定位基地，空格跳转交战区' : '你已出局 · 继续观看队友作战');
+        ? (w.spectating ? (mob ? 'Spectating · Tap Roster for base · Action for combat' : 'Spectating · Click a seat to focus base, Space for combat') : 'Eliminated · Spectating allied forces')
+        : (w.spectating ? (mob ? '全图观战 · 点底部「战况」看席位，「激战」跳交战区' : '全图观战 · 点席位定位基地，空格跳转交战区') : '你已出局 · 继续观看队友作战');
       this.el.msg.style.opacity = 1;
     } else if (msgs.length) {
       this._lastMsgRaw = msgs[msgs.length - 1].text;

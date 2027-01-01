@@ -3,6 +3,7 @@
 
 export function defaultLanWsUrl() {
   if (typeof location === 'undefined' || !location.host) return 'ws://localhost:8080/ws';
+  if (location.host === 'appassets.androidplatform.net') return 'ws://192.168.1.100:8080/ws';
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/ws`;
 }

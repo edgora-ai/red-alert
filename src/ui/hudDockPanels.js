@@ -340,7 +340,15 @@ export function updateDock(ui) {
         : pct >= 100 ? (en ? 'READY!' : '就绪!') : `${pct}%`;
     }
   }
-  // V208 侧栏子阵营专属战地主动协议条刷新
+  // V208 侧栏子阵营专属战地主动协议条与三选一战术抉择（移动端由 hudPanels 直接复用）
+  updateDoctrineProtocol(ui);
+  updateTacticalPicker(ui);
+}
+
+export function updateDoctrineProtocol(ui) {
+  const w = ui.world, me = w.localSide;
+  const en = isEn();
+  const isRed = w.sides[me]?.faction === 'enemy';
   if (ui.el.doctrineWrap && ui.el.doctrineBtn) {
     const docSt = (!w.observing && !w.replaying && !w.rift) ? getDoctrineProtocol(w, me) : null;
     const wasShown = !ui.el.doctrineWrap.hidden;
@@ -362,6 +370,12 @@ export function updateDock(ui) {
       }
     }
   }
+}
+
+export function updateTacticalPicker(ui) {
+  const w = ui.world, me = w.localSide;
+  const en = isEn();
+  const rw = w.rewardsBySide?.[me] || w.rewards;
   const tp = ui.el.tacticalPicker;
   if (tp && rw) {
     const pending = !w.winner && !w.observing && !w.replaying ? rw.pendingChoice : null;
@@ -393,6 +407,7 @@ export function updateDock(ui) {
           btn.onclick = () => {
             ui.game.userPlay = true;
             ui.world.issueCommand(ui.world.localSide, { type: 'pickChoice', id: btn.dataset.choice });
+            updateTacticalPicker(ui);
             ui.updateDock();
           };
         }
@@ -402,7 +417,7 @@ export function updateDock(ui) {
             ui.game.userPlay = true;
             ui.world.issueCommand(ui.world.localSide, { type: 'rerollChoice' });
             ui.sound?.play?.({ type: 'select' });
-            ui.updateDock();
+            updateTacticalPicker(ui);
           };
         }
         // V56：底部已完整展示带 F5/F6/F7 热键的 3 选 1 战术卡时，不再在左上角敌方电台里重复塞 2 个阉割版按钮，避免新手困惑

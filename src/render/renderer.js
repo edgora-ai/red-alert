@@ -1149,6 +1149,7 @@ export class Renderer {
     const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
     if (banner) banner.hidden = true;
     if (this.game && this.game._pausedBeforeGlLoss !== undefined) {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') this.game._bgAutoPaused = false;
       this.game.paused = !!this.game._pausedBeforeGlLoss || !!this.game._bgAutoPaused;
       delete this.game._pausedBeforeGlLoss;
     }

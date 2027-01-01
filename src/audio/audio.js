@@ -461,10 +461,20 @@ export class Sound {
   }
 
   unlock(customCtx = null) {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume?.().catch?.(() => {}); return; }
+    if (this.ctx) {
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
+        this._suspendTarget = false;
+        this._resumeInFlight = false;
+        this.ctx.resume?.().catch?.(() => {});
+      }
+      return;
+    }
     const AC = customCtx ? null : (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext));
     if (!customCtx && !AC) return;
     const ctx = this.ctx = customCtx || new AC();
+    ctx.addEventListener?.('statechange', () => {
+      if (ctx.state === 'running') this._resumeInFlight = false;
+    });
 
     // 委托 L2 src/engine/audioMixer.js 构建商业级 4 总线母带链与立体声卷积混响
     this.mixer = createAudioBusGraph(ctx, { tacticalSlow: this.tacticalSlow, slowMusicFreq: 880, bpm: this.bpm, irSeconds: 2.0 });
@@ -502,7 +512,7 @@ export class Sound {
       this._stopActiveVoice();
     }
     if (!this.ctx) return;
-    this.master.gain.value = this.settings.muted ? 0 : 1;
+    this.master.gain.value = this.settings.muted ? 0 : (this._externalDuck ? 0.25 : 1);
     this.sfxBase = this.settings.sfx * this.settings.sfx;
     this.sfxBus.gain.cancelScheduledValues(this.ctx.currentTime);
     this.sfxBus.gain.value = this.anchorDucking ? this.sfxBase * 0.58 : this.sfxBase;
@@ -546,6 +556,14 @@ export class Sound {
     this._duckUntil = Math.max(this._duckUntil || 0, effHoldUntil + effRecover * 0.8);
   }
 
+  setExternalDuck(on) {
+    this._externalDuck = !!on;
+    if (!this.ctx || !this.master) return;
+    const target = this.settings.muted ? 0 : (this._externalDuck ? 0.25 : 1);
+    this.master.gain.setTargetAtTime?.(target, this.ctx.currentTime, 0.04);
+    if (!this.master.gain.setTargetAtTime) this.master.gain.value = target;
+  }
+
   setSuspended(paused) {
     const want = !!paused;
     if (want) {
@@ -556,9 +574,15 @@ export class Sound {
     if (this._suspendTarget === want && ((want && this.ctx.state === 'suspended') || (!want && this.ctx.state === 'running'))) return;
     this._suspendTarget = want;
     if (want && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+      this._resumeInFlight = false;
+      this._lastResumeTryMs = 0;
       this.ctx.suspend().catch?.(() => {});
     } else if (!want && this.ctx.state !== 'running' && this.ctx.state !== 'closed' && typeof this.ctx.resume === 'function') {
-      this.ctx.resume().catch?.(() => {});
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (this._resumeInFlight || (this._lastResumeTryMs && (now - this._lastResumeTryMs) < 400)) return;
+      this._resumeInFlight = true;
+      this._lastResumeTryMs = now;
+      Promise.resolve(this.ctx.resume()).finally(() => { this._resumeInFlight = false; }).catch?.(() => {});
     }
   }
 
