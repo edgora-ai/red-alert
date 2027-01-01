@@ -105,7 +105,17 @@ export function initUiSettingsAndDockBindings(ui) {
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     }
-    if (ui.el.qualityDesc) ui.el.qualityDesc.textContent = isEn() ? (preset.descEn || preset.desc) : preset.desc;
+    if (ui.el.qualityDesc) {
+      const q = renderer?.quality;
+      if (q?.mobileOptimized) {
+        const sh = isEn() ? (q.shadows ? `${q.shadowSize} half-rate shadow` : 'no shadows') : (q.shadows ? `${q.shadowSize} 隔帧阴影` : '关闭阴影');
+        ui.el.qualityDesc.textContent = isEn()
+          ? `Android Tile-GPU · ${q.dprCap}× DPR · ${sh} · Thermal 60 FPS`
+          : `安卓高性能 · ${q.dprCap}× 分辨率 · ${sh} · 温控稳帧`;
+      } else {
+        ui.el.qualityDesc.textContent = isEn() ? (preset.descEn || preset.desc) : preset.desc;
+      }
+    }
   };
   ui._syncQualityUi = syncQualityUi;
   syncQualityUi(activeTier);
@@ -195,7 +205,8 @@ export function initUiSettingsAndDockBindings(ui) {
   ui.el.tooltip.classList.add('hidden');
   const hud = document.getElementById('riftHUD');
   hud.hidden = !ui.world.rift;
-  document.getElementById('riftHelp').hidden = !ui.world.rift;
+  const riftHelpEl = document.getElementById('riftHelp');
+  if (riftHelpEl) riftHelpEl.hidden = !ui.world.rift;
   const pause = document.getElementById('pauseBtn');
   pause.onclick = () => ui.input?.onKey({ key: 'p', _action: 'pause' }, true);
   ui.el.pause = pause;

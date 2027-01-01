@@ -1265,15 +1265,15 @@ export class Renderer {
     this.healthBarBatch = null;
     entitySync.disposeHeadlightBatch(this);
     this.debris?.dispose?.();
-    this.flock?.reset?.();
+    this.flock?.dispose?.();
     this.casings?.dispose?.();
     this.waterRipples?.dispose?.();
     this.wrecksMgr?.dispose?.();
     this.constructRigs?.reset?.();
     this.floatText?.dispose?.();
-    if (this.skyBirds?.length) { this.skyBirds.forEach(b => { this.scene?.remove?.(b.group); this.disposeModel?.(b.group); }); this.skyBirds = []; }
+    if (this.skyBirds?.length) { this.skyBirds.forEach(b => { this.scene?.remove?.(b.g); this.disposeModel?.(b.g); }); this.skyBirds = []; }
     this.sun?.shadow?.map?.dispose?.();
-    this.strategicIcons?.reset?.();
+    this.strategicIcons?.dispose?.();
     this.particles?.dispose?.();
     this.particles = null;
     this.postfx?.dispose?.();
@@ -1410,7 +1410,7 @@ export class Renderer {
     const q = resolveEffectiveQuality(tier);
     this.qualityTier = q.id;
     this.quality = q;
-    this.lowfx = q.id === 'low';
+    this.lowfx = q.id === 'low' || (!q.shadows && !q.envMap);
     this.dynLevel = 0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     this.renderer.shadowMap.enabled = q.shadows;

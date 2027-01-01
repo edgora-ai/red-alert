@@ -75,7 +75,7 @@ export function sanitizeMobilePrompt(text, en = false) {
   return s.trim();
 }
 
-export function buildMobileHelpHtml(en) {
+export function buildMobileHelpHtml(en, isRift = false) {
   if (en) {
     return `<div class="help-title">Touch Commander Guide <button id="closeHelp" class="help-key">Close ×</button></div>
       <div class="help-tips"><b>1. Camera &amp; Instant Orders</b><br>
@@ -91,7 +91,10 @@ export function buildMobileHelpHtml(en) {
       • <b>Unit Type Chips</b>: Tap chips above the bottom bar to filter tanks/prism/infantry</div>
       <div class="help-tips"><b>3. Build Drawer &amp; Smart Placement</b><br>
       • Tap bottom-right <b>Build</b> (ring shows live progress); toggle <b>×1 / ×5</b> for fast unit batching; tap <b>−</b> on queued cards to cancel; <b>Long-press</b> any card for stats.<br>
-      • When a building is ready, drag terrain (footprint offsets above your finger!) or tap <b>⚡ Auto-Place</b>.</div>`;
+      • When a building is ready, drag terrain (footprint offsets above your finger!) or tap <b>⚡ Auto-Place</b>.</div>
+      <div id="riftHelp" class="help-tips"${isRift ? '' : ' hidden'}><b>4. Star Rift Capture Mode</b><br>
+      • Tap bottom deck <b>Pilot / Blink / Field / Nova / Rally</b> to control Falcon &amp; rush the active Star Core (first to 75 pts wins).<br>
+      • While aiming <b>Blink / Nova</b>, tap anywhere on the map or top-right Mini Radar to cast.</div>`;
   }
   return `<div class="help-title">手机触控指挥手册 <button id="closeHelp" class="help-key">关闭 ×</button></div>
     <div class="help-tips"><b>一、丝滑镜头与一触即攻</b><br>
@@ -107,7 +110,10 @@ export function buildMobileHelpHtml(en) {
     • <b>底部兵种标签</b>：混选时一指筛选坦克 / 光棱 / 步兵</div>
     <div class="help-tips"><b>三、抽屉建造与防遮挡放置</b><br>
     • 右下角<b>「建造」</b>外圈实时显示建造进度；抽屉内可切 <b>×1 / ×5</b> 批量造兵、点卡片 <b>−</b> 撤单、<b>长按卡片</b>看兵种属性克制。<br>
-    • 建筑完工自动收起抽屉：支持<b>顶部「⚡ 就近自动放」</b>或手指拖动绿地放置（虚影自动上移防手指遮挡）。</div>`;
+    • 建筑完工自动收起抽屉：支持<b>顶部「⚡ 就近自动放」</b>或手指拖动绿地放置（虚影自动上移防手指遮挡）。</div>
+    <div id="riftHelp" class="help-tips"${isRift ? '' : ' hidden'}><b>四、星核争夺触控要领</b><br>
+    • 点底部甲板<b>「白隼 / 折跃 / 力场 / 裂变 / 集结」</b>操控英雄并调动地面部队独占星核（先到 75 分获胜）。<br>
+    • 瞄准<b>折跃 / 裂变</b>时可直接轻点战场或右上角小地图远距释放。</div>`;
 }
 
 export function buildItemInfoHtml(item, w, en, readOnly = false) {

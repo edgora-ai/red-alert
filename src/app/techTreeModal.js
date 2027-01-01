@@ -70,8 +70,9 @@ export function createTechTreeController(app) {
       close();
       if (app.mobileShell?.isTouchUi && app.mobileShell.openMobileHelp) {
         app.mobileShell.openMobileHelp();
-      } else {
-        manual?.classList.remove('hidden');
+      } else if (manual) {
+        manual.hidden = false;
+        manual.classList.remove('hidden');
       }
     });
     techTreePanel.querySelectorAll('.tt-ftab[data-tt-faction]').forEach(btn => {
@@ -99,8 +100,8 @@ export function createTechTreeController(app) {
         }
         if (st === 'locked') {
           close();
-          if (app.mobileShell?.isTouchUi) app.mobileShell.setDrawerOpen?.(true);
-          app.ui?.focusPrereqFor?.(item);
+          const focused = app.ui?.focusPrereqFor?.(item);
+          if (focused && app.mobileShell?.isTouchUi) app.mobileShell.setDrawerOpen?.(true);
           return;
         }
         if (st === 'ready' || st === 'built') {
@@ -129,6 +130,7 @@ export function createTechTreeController(app) {
       techTreeViewFaction = null;
       manual?.classList.add('hidden');
       render();
+      techTreePanel.hidden = false;
       techTreePanel.classList.remove('hidden');
     } else {
       close();

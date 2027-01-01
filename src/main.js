@@ -227,7 +227,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
 
   const liveCanvas = (typeof document !== 'undefined' && document.getElementById('game')) || canvas;
   app.canvas = liveCanvas;
-  app.mobileShell?.resetMatchState?.();
+  app.mobileShell?.resetMatchState?.(!!restored);
   try {
     if (app.renderer) app.renderer.setWorld(world);
     else app.renderer = new Renderer(liveCanvas, world, camera, game);
@@ -466,8 +466,8 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   }
   const { ai } = bindWorldSubsystems(builtMatch, { restored, mission, modeKey, isReplay: false });
   const world = app.world;
-  if (world.observing) return;
-
+  if (world.observing || restored) return;
+  const mob = !!app.mobileShell?.isTouchUi;
   if (world.dailyChallenge) {
     const dc = world.dailyChallenge;
     world.messages.push({
@@ -499,12 +499,11 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     world.messages.push({
       side: 'player',
       text: isEn()
-        ? '⚔ APEX MECHS! Flagships dropped — press [W] for Hero Ultimates; Superweapons unlock in 45s!'
-        : '⚔ 机甲决战！旗舰编队已轨道空降：按 W 释放泰坦/天启/航母大招，45s 后天基离子炮 / 战术核弹解禁！',
+        ? (mob ? '⚔ APEX MECHS! Flagships dropped — tap Ult for Hero skills; Superweapons unlock in 45s!' : '⚔ APEX MECHS! Flagships dropped — press [W] for Hero Ultimates; Superweapons unlock in 45s!')
+        : (mob ? '⚔ 机甲决战！旗舰编队已轨道空降：选中后点底部「大招」释放终极技，45s 后超武解禁！' : '⚔ 机甲决战！旗舰编队已轨道空降：按 W 释放泰坦/天启/航母大招，45s 后天基离子炮 / 战术核弹解禁！'),
       ttl: 460,
     });
   } else {
-    const mob = !!app.mobileShell?.isTouchUi;
     const msg = world.rift
       ? (mob ? (isEn() ? 'Tap Rally to move into Rift · Hold solo for +1 pt/s, first to 75 wins!' : '点底部「集结」进圈 · 独占每秒得 1 分，先到 75 分获胜')
         : (isEn() ? 'Press [U] to Rally to Rift · Hold solo for +1 pt/s, first to 75 wins!' : '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜'))

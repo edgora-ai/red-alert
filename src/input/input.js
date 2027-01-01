@@ -105,10 +105,8 @@ export class Input {
     window.addEventListener('keyup', this._onKeyUp = e => this.onKey(e, false));
     // V199: 切屏/菜单失焦时清空按键与拖拽状态，防止 Alt+E / 方向键卡死镜头旋转平移
     window.addEventListener('blur', this._onBlur = () => {
-      this.keys.clear();
-      this._spacePanned = false;
-      this.panDrag = null;
-      this.rightDrag = null;
+      this.keys.clear(); this._spacePanned = false; this.panDrag = this.rightDrag = null;
+      this.cancelTouch({ keepAim: true });
     });
   }
 
@@ -418,6 +416,7 @@ export class Input {
       const focus = action === 'site' ? p : u;
       if (!focus) return;
       if (focus === u) game.selection = new Set([u.id]);
+      this._touchInertia = null; this.renderer?.cancelCameraFocus?.();
       this.cam.x = focus.x; this.cam.y = focus.y;
       game.userCam = true;
       return;
@@ -660,16 +659,17 @@ export class Input {
       this.game.userPlay = true;
       return true;
     }
+    if (this.game.blinkTarget || this.game.novaTarget) {
+      const isNova = !!this.game.novaTarget;
+      this.game.userPlay = true;
+      const ok = w.issueCommand(me, { type: isNova ? 'nova' : 'blink', x: wx, y: wy });
+      if (ok !== false) { this.game.markers.push({ x: wx, y: wy, type: isNova ? 'attack' : 'move', ttl: 34, max: 34 }); this.game.minimap?.pingFocus?.(wx, wy, '#66f2ff'); triggerHaptic(isNova ? 'heavy' : 'command'); isNova ? this.setNova(false) : this.setBlink(false); this.updateCursorState(); } else triggerHaptic('warning');
+      return true;
+    }
     if (this.game.superTargeting) {
       this.game.userPlay = true;
       const ok = w.issueCommand(me, { type: 'superstrike', x: wx, y: wy });
-      if (ok !== false) {
-        this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 40, max: 40 });
-        this.game.minimap?.pingFocus?.(wx, wy, '#ff6852');
-        triggerHaptic('heavy');
-        this._clearSuperTarget();
-        this.updateCursorState();
-      } else triggerHaptic('warning');
+      if (ok !== false) { this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 40, max: 40 }); this.game.minimap?.pingFocus?.(wx, wy, '#ff6852'); triggerHaptic('heavy'); this._clearSuperTarget(); this.updateCursorState(); } else triggerHaptic('warning');
       return true;
     }
     if (this.game.powerTarget) {

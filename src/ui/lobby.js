@@ -5,8 +5,18 @@ import { isEn } from '../i18n/i18n.js';
 const named = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.name]));
 const EN_DIFFS = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const EN_PAINTS = {
-  player: 'Azure', enemy: 'Crimson', amber: 'Amber', violet: 'Violet',
-  teal: 'Teal', emerald: 'Emerald', rose: 'Rose', slate: 'Ivory',
+  player: 'Azure', enemy: 'Crimson', green: 'Emerald', violet: 'Violet',
+  gold: 'Amber', cyan: 'Cyan', pink: 'Rose', orange: 'Orange',
+};
+const EN_ROSTER_ERRORS = {
+  '参战席位须为 2～8 个': 'Roster requires 2–8 seats',
+  '本地对局最多支持一名真人': 'Local match supports at most 1 human player',
+  '请选择席位类型和电脑难度': 'Select valid seat role and AI difficulty',
+  '请选择阵营': 'Select a valid faction',
+  '请选择 1～8 队': 'Select team 1–8',
+  '每个席位需要不同的颜色': 'Each seat must have a unique color',
+  '请选择不同的出生点': 'Each seat must have a unique spawn',
+  '至少需要两支不同的队伍': 'At least two opposing teams are required',
 };
 const EN_SPAWNS = ['Auto', 'SW', 'NE', 'NW', 'SE', 'West', 'East', 'North', 'South'];
 
@@ -110,6 +120,7 @@ export function setupLobby(onChange) {
   let draft;
   count.innerHTML = SPAWNS.slice(1).map((_, index) => `<option>${index + 2}</option>`).join('');
   function refresh() {
+    if (!draft) return;
     count.value = String(draft.length);
     watch.checked = draft.every(seat => seat.role === 'ai');
     rows.innerHTML = draft.map(seatRow).join('');
@@ -121,10 +132,11 @@ export function setupLobby(onChange) {
         : `${describeSeats(draft)} · ${aiCount} 名电脑`;
       apply.disabled = false;
     } catch (error) {
-      status.textContent = error.message;
+      status.textContent = isEn() ? (EN_ROSTER_ERRORS[error.message] || error.message) : error.message;
       apply.disabled = true;
     }
   }
+  lobby.refresh = refresh;
   document.getElementById('rosterBtn').onclick = () => {
     draft = lobby.seats.map(seat => ({ ...seat }));
     limit.value = lobby.limit;

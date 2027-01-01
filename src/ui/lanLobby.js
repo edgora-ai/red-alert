@@ -198,9 +198,10 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     if (readyBtn) {
       readyBtn.hidden = isHost || !mySeat;
       const ready = !!mySeat?.ready;
+      const mob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
       readyBtn.classList.toggle('is-ready', ready);
       readyBtn.textContent = ready
-        ? (en ? '✓ Ready (Click to cancel)' : '✓ 已准备（点击取消）')
+        ? (en ? (mob ? '✓ Ready (Tap to cancel)' : '✓ Ready (Click to cancel)') : (mob ? '✓ 已准备（轻点取消）' : '✓ 已准备（点击取消）'))
         : (en ? 'Ready Up' : '准备就绪');
     }
 
@@ -314,9 +315,14 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onPeerInfo: () => renderP2pState(p2p.state),
     onConnected: () => {
       renderP2pState('connected');
+      const mob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
       setMsg(isEn()
-        ? (p2p.role === 'host' ? '✓ P2P link established! Click Start Match when ready.' : '✓ P2P link established! Waiting for Host to start.')
-        : (p2p.role === 'host' ? '✓ 浏览器 P2P 直连已建立！点击下方「开始 P2P 联机对战」即可开战。' : '✓ 浏览器 P2P 直连已建立！等待房主点击开始对战…'));
+        ? (p2p.role === 'host'
+          ? (mob ? '✓ P2P link established! Tap Start Match when ready.' : '✓ P2P link established! Click Start Match when ready.')
+          : '✓ P2P link established! Waiting for Host to start.')
+        : (p2p.role === 'host'
+          ? (mob ? '✓ 浏览器 P2P 直连已建立！轻点下方「开始 P2P 联机对战」即可开战。' : '✓ 浏览器 P2P 直连已建立！点击下方「开始 P2P 联机对战」即可开战。')
+          : '✓ 浏览器 P2P 直连已建立！等待房主开始对战…'));
     },
     onChat: msg => { if (inMatch) onChatInGame?.(msg); },
     onMatchStart: payload => {
@@ -328,7 +334,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onTurn: pkt => onTurn?.(pkt),
     onSyncStatus: info => onSyncStatus?.(info),
     onPauseSync: info => onPauseSync?.(info),
-    onDisconnect: () => { if (inMatch) onDisconnect?.(); },
+    onDisconnect: info => { if (inMatch && !info?.aiTakeover) onDisconnect?.(info); },
   }, {
     channelLabel: 'future-war-lockstep',
     defaultConfig: { preset: 'coop2v2', map: 'urban', modeKey: 'classic', fund: 5000, limit: 'auto' },
@@ -369,7 +375,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
       const { answerToken, hostName } = await p2p.acceptOfferCreateAnswer(raw, nick);
       if (p2pAnswerOut) p2pAnswerOut.value = answerToken;
       if (p2pCopyAnswerBtn) p2pCopyAnswerBtn.disabled = false;
-      setMsg(isEn() ? `✓ Answer ready for ${hostName}! Copy and send back.` : `✓ 已生成回复「${hostName}」的应答码！点击下方复制发回房主即可接通。`);
+      setMsg(isEn()
+        ? `✓ Answer ready for ${hostName}! Copy and send back.`
+        : `✓ 已生成回复「${hostName}」的应答码！复制发回房主即可接通。`);
     } catch (err) {
       setMsg(`⚠ ${err.message || err}`);
     }
@@ -393,7 +401,19 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
       setMsg(`⚠ ${err.message || err}`);
     }
   });
-  p2pStartBtn?.addEventListener('click', () => p2p.startMatch());
+  p2pStartBtn?.addEventListener('click', () => {
+    if (p2p.config) {
+      p2p.config = {
+        ...p2p.config,
+        preset: p2pPresetSel?.value || p2p.config.preset,
+        map: p2pMapSel?.value || p2p.config.map,
+        modeKey: p2pModeSel?.value || p2p.config.modeKey,
+      };
+    }
+    const nick = nickInp?.value.trim();
+    if (nick) { p2p.name = nick; lanStore.set('fw-lan-nick', nick); }
+    p2p.startMatch();
+  });
   p2pResetBtn?.addEventListener('click', () => {
     p2p.disconnect();
     lastP2pInviteUrl = '';
@@ -452,7 +472,10 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
       const nick = nickInp?.value.trim() || defaultNick();
       lanStore.set('fw-lan-nick', nick);
       if (client.state !== 'connected') {
-        setMsg(isEn() ? '⚠ Connect to LAN server first (run: npm run lan)' : '⚠ 请先连接局域网主机（在终端运行 npm run lan）');
+        const mob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
+        setMsg(isEn()
+          ? (mob ? '⚠ Connect to a LAN host first (or use serverless P2P tab above)' : '⚠ Connect to LAN server first (run: npm run lan)')
+          : (mob ? '⚠ 请先连接局域网主机地址（或切换到上方零服务器 P2P 直连）' : '⚠ 请先连接局域网主机（在终端运行 npm run lan）'));
         return;
       }
       client.createRoom(btn.dataset.lanPreset, nick);
@@ -465,7 +488,8 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     const base = client.lanUrls?.[0] || fallbackBase;
     const customWs = urlInp?.value.trim();
     const wsQuery = customWs && customWs !== defaultLanWsUrl() ? `&ws=${encodeURIComponent(customWs)}` : '';
-    const invite = `${base.replace(/\/$/, '')}${base.startsWith('futurewar://') ? '' : '/' }?lan=${code}${wsQuery}`;
+    const needSlash = !base.startsWith('futurewar://') && !base.endsWith('.html');
+    const invite = `${base.replace(/\/$/, '')}${needSlash ? '/' : ''}?lan=${code}${wsQuery}`;
     await copyToClipboard(invite);
     if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
       await shareNative(isEn() ? `Future War LAN Room ${code}` : `未来战争 局域网房间 ${code}`, invite);

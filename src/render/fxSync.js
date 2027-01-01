@@ -55,15 +55,21 @@ export function scheduleSecondaryBooms(ren, x, y, bw, bh) {
   }
 }
 
+const _liveProj = new Set();
+const _usedProj = new Set();
+const _trailLive = new Set();
+
 export function syncProjectiles(ren) {
   const list = ren.world.projectiles;
+  ren.projMeshMap ??= new Map();
+  if (!list.length && !ren.projMeshMap.size && (!ren.trailMap || !ren.trailMap.size)) return;
   if (!ren.projPool) {
     ren.projPool = createProjectilePool(ren.scene, ren.ensureHitGlowTex(), 160);
   }
-  ren.projMeshMap ??= new Map();
-  const live = new Set(list);
+  _liveProj.clear();
+  for (let i = 0; i < list.length; i++) _liveProj.add(list[i]);
   for (const [p, m] of ren.projMeshMap) {
-    if (!live.has(p)) { m.visible = false; ren.projMeshMap.delete(p); }
+    if (!_liveProj.has(p)) { m.visible = false; ren.projMeshMap.delete(p); }
   }
   const w = ren.world;
   const tileSeen = (x, y) => {
@@ -71,9 +77,11 @@ export function syncProjectiles(ren) {
     const tx = Math.floor(x), ty = Math.floor(y);
     return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
   };
-  const used = new Set(ren.projMeshMap.values());
+  _usedProj.clear();
+  for (const m of ren.projMeshMap.values()) _usedProj.add(m);
   let pi = 0;
-  const trailLive = new Set();
+  _trailLive.clear();
+  const trailLive = _trailLive;
   for (const p of list) {
     const pVisible = hasFullVision(w) || !w.hostile(w.localSide, p.side) || tileSeen(p.x, p.y);
     if (!pVisible) {
@@ -82,9 +90,9 @@ export function syncProjectiles(ren) {
       continue;
     }
     if (!ren.projMeshMap.has(p)) {
-      while (pi < ren.projPool.length && used.has(ren.projPool[pi])) pi++;
+      while (pi < ren.projPool.length && _usedProj.has(ren.projPool[pi])) pi++;
       if (pi >= ren.projPool.length) break;
-      used.add(ren.projPool[pi]);
+      _usedProj.add(ren.projPool[pi]);
       ren.projMeshMap.set(p, ren.projPool[pi]);
     }
     const m = ren.projMeshMap.get(p);

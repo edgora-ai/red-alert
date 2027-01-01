@@ -582,7 +582,12 @@ export class Sound {
       if (this._resumeInFlight || (this._lastResumeTryMs && (now - this._lastResumeTryMs) < 400)) return;
       this._resumeInFlight = true;
       this._lastResumeTryMs = now;
-      Promise.resolve(this.ctx.resume()).finally(() => { this._resumeInFlight = false; }).catch?.(() => {});
+      Promise.resolve(this.ctx.resume()).finally(() => {
+        this._resumeInFlight = false;
+        if (this._suspendTarget && this.ctx?.state === 'running' && typeof this.ctx.suspend === 'function') {
+          this.ctx.suspend().catch?.(() => {});
+        }
+      }).catch?.(() => {});
     }
   }
 

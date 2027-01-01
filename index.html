@@ -264,6 +264,9 @@ window.addEventListener('error', () => {
       <button id="lanTabP2p" type="button" class="lan-mode-tab" role="tab" aria-selected="false">⚡ 零服务器 P2P 直连（浏览器直玩）</button>
       <button id="lanTabWs" type="button" class="lan-mode-tab active" role="tab" aria-selected="true">🌐 局域网 / 中继服（2–8 席）</button>
     </div>
+    <div class="lan-nick-bar">
+      <label><span id="lanNickLabel">指挥官昵称</span><input id="lanNickInput" type="text" maxlength="18" value="指挥官"></label>
+    </div>
 
     <div id="lanP2pPane" hidden>
       <div class="lan-tip" id="p2pTip">无需搭建服务器或运行终端！房主生成 <code>?p2p=</code> 邀请链接发给好友，好友打开后回传应答码即可浏览器点对点直连 1v1 / 2v2 打电脑。</div>
@@ -315,7 +318,6 @@ window.addEventListener('error', () => {
 
     <div id="lanHomeView">
       <div class="lan-identity">
-        <label><span id="lanNickLabel">指挥官昵称</span><input id="lanNickInput" type="text" maxlength="18" value="指挥官"></label>
         <div class="lan-join-box">
           <input id="lanJoinCode" type="text" maxlength="6" placeholder="输入 4 位房号">
           <button id="lanJoinBtn" type="button">加入房间</button>

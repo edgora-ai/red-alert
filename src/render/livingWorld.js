@@ -102,6 +102,8 @@ export class StartledFlockSystem {
     const shadowGeo = new THREE.PlaneGeometry(0.32, 0.24);
     shadowGeo.rotateX(-Math.PI / 2);
     const shadowTex = makeBirdShadowTexture();
+    this._sharedGeos = [bodyGeo, wingGeo, tailGeo, shadowGeo];
+    this._shadowTex = shadowTex;
 
     // 自然林鸟羽色（暖褐灰 / 鸽灰 / 柔和灰白腹羽，绝不用发光惨白纸片色！）
     const plumage = [
@@ -196,6 +198,22 @@ export class StartledFlockSystem {
 
   reset() {
     for (const b of this.birds) { b.life = 0; b.g.visible = false; b.shadow.visible = false; }
+  }
+
+  dispose() {
+    for (const b of this.birds) {
+      this.scene?.remove?.(b.g);
+      this.scene?.remove?.(b.shadow);
+      const mats = new Set();
+      b.g.traverse?.(n => { if (n.material) mats.add(n.material); });
+      for (const m of mats) m?.dispose?.();
+      b.shadow?.material?.dispose?.();
+    }
+    this.birds = [];
+    for (const geo of this._sharedGeos || []) geo?.dispose?.();
+    this._sharedGeos = [];
+    this._shadowTex?.dispose?.();
+    this._shadowTex = null;
   }
 }
 

@@ -120,10 +120,32 @@ export function createMobileShell(app) {
   let sellArmedUntil = 0;
   let sellArmedKey = '';
   let pausedByBackSettings = false;
+  let skipAutoZoomOnce = false;
+  let lastInfoPopItem = null;
+  let lastInfoPopReadOnly = false;
   let portraitDismissed = false;
   const lastGrpTap = {};
 
-  function resetMatchState() {
+  function hasBlockingModalOpen() {
+    if (typeof document === 'undefined') return false;
+    if (document.querySelector('dialog[open]')) return true;
+    for (const id of ['helpPanel', 'techTreePanel']) {
+      const el = $(id);
+      if (el && !el.hidden && !el.classList.contains('hidden')) return true;
+    }
+    return false;
+  }
+
+  function maybeResumeBackPause() {
+    if (!pausedByBackSettings) return;
+    const setEl = $('settings');
+    if (setEl && !setEl.classList.contains('hidden')) return;
+    if (hasBlockingModalOpen()) return;
+    pausedByBackSettings = false;
+    if (app.game?.started && !app.renderer?.contextLost) app.game.paused = false;
+  }
+
+  function resetMatchState(restored = false) {
     setDrawerOpen(false);
     inspectTarget = null;
     sellArmedUntil = 0;
@@ -137,6 +159,9 @@ export function createMobileShell(app) {
     lastPlacing = null;
     lastWinner = null;
     lastStarted = false;
+    skipAutoZoomOnce = !!restored;
+    lastInfoPopItem = null;
+    lastInfoPopReadOnly = false;
     pausedByBackSettings = false;
     if (unitInfoPop) unitInfoPop.hidden = true;
     if (typeof document !== 'undefined' && document.body) {
@@ -192,7 +217,7 @@ export function createMobileShell(app) {
 
   // Backdrop-tap-to-close on secondary mobile <dialog> modals
   if (isTouchUi && typeof document !== 'undefined') {
-    for (const dlgId of ['careerDialog', 'replayDialog', 'lanDialog', 'rosterDialog']) {
+    for (const dlgId of ['careerDialog', 'replayDialog', 'lanDialog', 'rosterDialog', 'arenaDialog', 'keybindDialog']) {
       const dlg = $(dlgId);
       dlg?.addEventListener('click', e => {
         if (e.target === dlg) dlg.close?.();
@@ -240,11 +265,11 @@ export function createMobileShell(app) {
     const panel = $('helpPanel');
     const card = panel?.querySelector?.('.help-card');
     if (!panel || !card) return;
-    card.innerHTML = buildMobileHelpHtml(isEn());
+    card.innerHTML = buildMobileHelpHtml(isEn(), !!app.world?.rift);
     panel.classList.remove('hidden');
     panel.hidden = false;
     const closeBtn = $('closeHelp');
-    if (closeBtn) closeBtn.onclick = () => { panel.classList.add('hidden'); panel.hidden = true; };
+    if (closeBtn) closeBtn.onclick = () => { panel.classList.add('hidden'); panel.hidden = true; maybeResumeBackPause(); };
   }
 
   // Build Drawer ×1 / ×5 batch switch & Long-press Item Spec Popup
@@ -260,7 +285,9 @@ export function createMobileShell(app) {
   const onItemInfoEv = e => {
     const item = e?.detail?.item;
     if (!item || !unitInfoPop || !app.world) return;
-    unitInfoPop.innerHTML = buildItemInfoHtml(item, app.world, isEn(), !!e?.detail?.readOnly);
+    lastInfoPopItem = item;
+    lastInfoPopReadOnly = !!e?.detail?.readOnly;
+    unitInfoPop.innerHTML = buildItemInfoHtml(item, app.world, isEn(), lastInfoPopReadOnly);
     unitInfoPop.hidden = false;
     triggerHaptic('select');
   };
@@ -418,6 +445,7 @@ export function createMobileShell(app) {
     const hot = [...w.entities.values()].find(ent => !ent.dead && ent.targetId != null)
       || [...w.entities.values()].find(ent => !ent.dead && ent.kind === 'unit' && ent.weapon);
     if (hot) {
+      if (app.input) app.input._touchInertia = null;
       app.camera.x = hot.x;
       app.camera.y = hot.y;
       app.renderer?.cancelCameraFocus?.();
@@ -475,6 +503,7 @@ export function createMobileShell(app) {
   camResetBtn?.addEventListener('click', e => {
     e.stopPropagation();
     if (!app.camera) return;
+    if (app.input) app.input._touchInertia = null;
     app.camera.yaw = 0.45;
     app.camera.dist = Math.min(48, Math.max(24, app.camera.dist || 28));
     app.renderer?.cancelCameraFocus?.();
@@ -485,6 +514,7 @@ export function createMobileShell(app) {
   zoomBtn?.addEventListener('click', e => {
     e.stopPropagation();
     if (!app.camera) return;
+    if (app.input) app.input._touchInertia = null;
     zoomTierIdx = (zoomTierIdx + 1) % ZOOM_TIERS.length;
     app.camera.dist = ZOOM_TIERS[zoomTierIdx];
     app.renderer?.cancelCameraFocus?.();
@@ -513,6 +543,7 @@ export function createMobileShell(app) {
         .filter(u => !u.dead && Math.hypot(u.x - hostileStrike.x, u.y - hostileStrike.y) <= blastR)
         .map(u => u.id);
       if (endangered.length) w.issueCommand(me, { type: 'scatter', ids: endangered });
+      if (app.input) app.input._touchInertia = null;
       app.camera.x = hostileStrike.x;
       app.camera.y = hostileStrike.y;
       app.renderer?.cancelCameraFocus?.();
@@ -636,10 +667,7 @@ export function createMobileShell(app) {
   const closeSettings = () => {
     const s = $('settings');
     if (s) s.classList.add('hidden');
-    if (pausedByBackSettings) {
-      pausedByBackSettings = false;
-      if (app.game && !app.renderer?.contextLost) app.game.paused = false;
-    }
+    maybeResumeBackPause();
   };
   settingsCloseBtn?.addEventListener('click', e => { e.stopPropagation(); closeSettings(); triggerHaptic('tap'); });
   if (isTouchUi) {
@@ -651,6 +679,7 @@ export function createMobileShell(app) {
       if (e.target === $('helpPanel')) {
         $('helpPanel').classList.add('hidden');
         $('helpPanel').hidden = true;
+        maybeResumeBackPause();
       }
     });
   }
@@ -662,10 +691,10 @@ export function createMobileShell(app) {
     triggerHaptic('tap');
     syncUi();
   });
-  $('mqTechBtn')?.addEventListener('click', () => { closeSettings(); $('techTreeBtn')?.click(); triggerHaptic('tap'); });
+  $('mqTechBtn')?.addEventListener('click', () => { $('techTreeBtn')?.click(); closeSettings(); triggerHaptic('tap'); });
   $('mqMacroBtn')?.addEventListener('click', () => { $('autoMacroBtn')?.click(); triggerHaptic('tap'); syncUi(); });
   $('mqSlowBtn')?.addEventListener('click', () => { closeSettings(); $('slowMoBtn')?.click(); triggerHaptic('tap'); syncUi(); });
-  $('mqHelpBtn')?.addEventListener('click', () => { closeSettings(); openMobileHelp(); triggerHaptic('tap'); });
+  $('mqHelpBtn')?.addEventListener('click', () => { openMobileHelp(); closeSettings(); triggerHaptic('tap'); });
 
   if (isTouchUi) {
     $('manualBtn')?.addEventListener('click', () => {
@@ -1222,10 +1251,11 @@ export function createMobileShell(app) {
       lastStarted = true;
       setDrawerOpen(false);
       if (app.ui) app.ui.mobileBatchQty = batchQty;
-      if (!world.rift && !world.campaignCamera && app.camera && app.camera.dist < 28) {
+      if (!skipAutoZoomOnce && !world.rift && !world.campaignCamera && app.camera && app.camera.dist < 28) {
         app.camera.dist = 28;
         app.renderer?.snapCamera?.();
       }
+      skipAutoZoomOnce = false;
     } else if (!activeMatch && lastStarted) {
       lastStarted = false;
       setDrawerOpen(false);
@@ -1254,11 +1284,16 @@ export function createMobileShell(app) {
     }
 
     if (!isTouchUi) return;
+    maybeResumeBackPause();
 
     if (!game?.started && typeof document !== 'undefined') {
       const dragHint = document.querySelector('.craft-drag-hint');
       const wantHint = en ? '↻ Swipe 360°' : '↻ 单指旋转 360°';
       if (dragHint && dragHint.textContent !== wantHint) dragHint.textContent = wantHint;
+      const p2pOut = $('p2pOfferOut');
+      if (p2pOut && /Click|点击/.test(p2pOut.placeholder || '')) {
+        p2pOut.placeholder = en ? 'Tap above to generate FWP1:... invite token' : '轻点上方按钮生成 FWP1:... 邀请码';
+      }
     }
 
     const qNote = $('qualityDesc');
@@ -1610,8 +1645,9 @@ export function createMobileShell(app) {
     for (const id of ['helpPanel', 'techTreePanel', 'audienceConsoleDrawer']) {
       const el = $(id);
       if (el && !el.hidden && !el.classList.contains('hidden')) {
-        el.hidden = true;
+        if (id === 'audienceConsoleDrawer') el.hidden = true;
         el.classList.add('hidden');
+        maybeResumeBackPause();
         return true;
       }
     }
@@ -1647,6 +1683,7 @@ export function createMobileShell(app) {
         return true;
       }
       if (settings) {
+        app.saves?.renderSaveSlots?.();
         settings.classList.remove('hidden');
         if (!app.lockstep && !app.arena?.active && !app.game.paused) {
           app.game.paused = true;
@@ -1659,12 +1696,24 @@ export function createMobileShell(app) {
   }
 
   const onCloseDrawerEv = () => setDrawerOpen(false);
+  const onLangChangeEv = () => {
+    if (!isTouchUi) return;
+    if (unitInfoPop && !unitInfoPop.hidden && lastInfoPopItem && app.world) {
+      unitInfoPop.innerHTML = buildItemInfoHtml(lastInfoPopItem, app.world, isEn(), lastInfoPopReadOnly);
+    }
+    const helpEl = $('helpPanel');
+    if (helpEl && !helpEl.hidden && !helpEl.classList.contains('hidden')) {
+      openMobileHelp();
+    }
+    syncUi();
+  };
   if (typeof window !== 'undefined') {
     window.__onAndroidBack = handleAndroidBack;
     window.addEventListener('fw:touchmode', syncUi);
     window.addEventListener('fw:mobile-item-info', onItemInfoEv);
     window.addEventListener('fw:mobile-inspect', onInspectEv);
     window.addEventListener('fw:mobile-close-drawer', onCloseDrawerEv);
+    window.addEventListener('fw:lang-change', onLangChangeEv);
   }
 
   let evaObs = null;
@@ -1678,10 +1727,7 @@ export function createMobileShell(app) {
     const setEl = $('settings');
     if (setEl) {
       settingsObs = new MutationObserver(() => {
-        if (setEl.classList.contains('hidden') && pausedByBackSettings) {
-          pausedByBackSettings = false;
-          if (app.game?.started && !app.renderer?.contextLost) app.game.paused = false;
-        }
+        if (setEl.classList.contains('hidden')) maybeResumeBackPause();
       });
       settingsObs.observe(setEl, { attributes: true, attributeFilter: ['class'] });
     }
@@ -1713,6 +1759,7 @@ export function createMobileShell(app) {
         window.removeEventListener('fw:mobile-item-info', onItemInfoEv);
         window.removeEventListener('fw:mobile-inspect', onInspectEv);
         window.removeEventListener('fw:mobile-close-drawer', onCloseDrawerEv);
+        window.removeEventListener('fw:lang-change', onLangChangeEv);
       }
       setKeepScreenOn(false);
     },

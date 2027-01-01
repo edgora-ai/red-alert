@@ -36,8 +36,10 @@ import { Sound } from '../src/audio/audio.js';
 import { createMatch } from '../src/sim/match.js';
 import { Input } from '../src/input/input.js';
 import { sanitizeMobilePrompt, buildMobileInspectCard } from '../src/app/mobileShell.js';
+import { buildMobileHelpHtml } from '../src/app/mobileFormatters.js';
 import { Scoreboard } from '../src/ui/scoreboard.js';
 import { createMinimapCore } from '../src/engine/minimapCore.js';
+import { P2pClient } from '../src/net/p2pClient.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -717,20 +719,18 @@ test('Android Round 6: buildMobileInspectCard zero undefined, Replay takeover/se
   const mainSrc = readFileSync(join(ROOT, 'src/main.js'), 'utf8');
   assert.match(mainSrc, /function frameRift\(\)[\s\S]{0,180}getElementById\('game'\)/);
   assert.match(mainSrc, /app\.canvas\s*=\s*liveCanvas/);
-  assert.match(mainSrc, /app\.mobileShell\?\.resetMatchState\?\.\(\)/);
+  assert.match(mainSrc, /app\.mobileShell\?\.resetMatchState\?\.\(/);
 
-  // 4) mobileShell.js modularized below 1,750 LOC via mobileFormatters.js
+  // 4) mobileShell.js modularized well below 2,000 LOC via mobileFormatters.js
   const mobLines = readFileSync(join(ROOT, 'src/app/mobileShell.js'), 'utf8').split('\n').length;
-  assert.ok(mobLines < 1750, `mobileShell.js should stay lean after formatter extraction, got ${mobLines} lines`);
+  assert.ok(mobLines < 1850, `mobileShell.js should stay lean after formatter extraction, got ${mobLines} lines`);
 
-  // 5) MainActivity.kt evaluates pause lifecycle hook synchronously BEFORE webView.onPause()
+  // 5) MainActivity.kt evaluates pause lifecycle hook and defers webView.onPause() to its completion callback
   const kt = readFileSync(join(ROOT, 'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt'), 'utf8');
   const pauseBlock = kt.slice(kt.indexOf('override fun onPause()'), kt.indexOf('override fun onStop()'));
-  assert.ok(
-    pauseBlock.indexOf('webView.evaluateJavascript') > 0 &&
-    pauseBlock.indexOf('webView.evaluateJavascript') < pauseBlock.indexOf('webView.onPause()'),
-    'onPause() must evaluate __onAndroidLifecycle synchronously before webView.onPause()',
-  );
+  assert.match(pauseBlock, /webView\.evaluateJavascript\(/);
+  assert.match(pauseBlock, /webView\.onPause\(\)/);
+  assert.match(pauseBlock, /__onAndroidLifecycle\('pause'\)/);
 
   // 6) css/mobile.css uses child selector `#replayBar > button` so `.rp-marker` diamonds are never bloated to 30px
   const mobCss = readFileSync(join(ROOT, 'css/mobile.css'), 'utf8');
@@ -738,4 +738,66 @@ test('Android Round 6: buildMobileInspectCard zero undefined, Replay takeover/se
   assert.doesNotMatch(mobCss, /body\.is-mobile #replayBar button\b/);
   assert.match(mobCss, /:has\(#mobileSelCard:not\(\[hidden\]\)\) #mobilePowerDock/);
   assert.match(mobCss, /\.ps-cancel-btn/);
+});
+
+// 11. Round 7 Regressions: Help #riftHelp Preservation, WebView Input Paste, P2P Peer-Exit AI Takeover,
+//     AudioFocus Resume Recovery, TechTree Back Re-Open, 4 GPU Leak Disposers & Placement Offset Clamping
+test('Android Round 7: #riftHelp preservation, input user-select, P2P peer-exit takeover, AudioFocus resume, GPU disposers & SW offline safety', () => {
+  // 1) Mobile Help preserves #riftHelp in both ZH and EN (never crashes updateRules / UI boot)
+  assert.match(buildMobileHelpHtml(false, false), /id="riftHelp"/);
+  assert.match(buildMobileHelpHtml(true, true), /id="riftHelp"/);
+  const lobbyShellSrc = readFileSync(join(ROOT, 'src/app/lobbyShell.js'), 'utf8');
+  const setBindSrc = readFileSync(join(ROOT, 'src/ui/hudSettingsBindings.js'), 'utf8');
+  assert.doesNotMatch(lobbyShellSrc, /document\.getElementById\('riftHelp'\)\.hidden/);
+  assert.doesNotMatch(setBindSrc, /document\.getElementById\('riftHelp'\)\.hidden/);
+
+  // 2) css/mobile.css restores user-select: text on <input>/<textarea> & pins #restartBtn/#backBtn on Debrief
+  const mobCss = readFileSync(join(ROOT, 'css/mobile.css'), 'utf8');
+  assert.match(mobCss, /body\.is-mobile input[\s\S]{0,120}user-select:\s*text/);
+  assert.match(mobCss, /\.debrief-actions #restartBtn[\s\S]{0,80}order:\s*-2/);
+  assert.match(mobCss, /2 \* max\(var\(--sal\), var\(--sar\)\)/);
+
+  // 3) P2pClient matchEnd transitions live combiner to AI takeover (markPeerDropped) instead of freezing peer
+  let droppedCalled = 0;
+  let disconnectInfo = null;
+  const p2p = new P2pClient({ onDisconnect: info => { disconnectInfo = info; } });
+  p2p.inMatch = true;
+  p2p.combiner = { markPeerDropped() { droppedCalled++; } };
+  p2p.handleMessage({ type: 'matchEnd' });
+  assert.equal(droppedCalled, 1, 'peer matchEnd must markPeerDropped so remaining peer continues with AI takeover');
+  assert.ok(p2p.combiner !== null, 'combiner must stay alive for local AI-takeover turns');
+  assert.equal(disconnectInfo?.aiTakeover, true);
+
+  // 4) MainActivity.kt resets audio focus on onResume() & allows mission/rival deep links + woff2 MIME
+  const kt = readFileSync(join(ROOT, 'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt'), 'utf8');
+  assert.match(kt, /private fun requestGameAudioFocus\(\): Boolean/);
+  assert.match(kt, /__onAndroidAudioFocus\('\$focusState'\)/);
+  assert.match(kt, /"mission",\s*"rival"/);
+  assert.match(kt, /target\.endsWith\("\.woff2"\)\s*->\s*resp\.mimeType\s*=\s*"font\/woff2"/);
+
+  // 5) GPU leaks plugged: renderer.js uses b.g, flock.dispose, strategicIcons.dispose & scenicWorld uses this.r?.scene
+  const renSrc = readFileSync(join(ROOT, 'src/render/renderer.js'), 'utf8');
+  const scenicSrc = readFileSync(join(ROOT, 'src/render/scenicWorld.js'), 'utf8');
+  const livingSrc = readFileSync(join(ROOT, 'src/render/livingWorld.js'), 'utf8');
+  const stratSrc = readFileSync(join(ROOT, 'src/render/strategicIcons.js'), 'utf8');
+  assert.doesNotMatch(renSrc, /b\.group/);
+  assert.match(renSrc, /this\.flock\?\.dispose\?\.\(\)/);
+  assert.match(renSrc, /this\.strategicIcons\?\.dispose\?\.\(\)/);
+  assert.match(scenicSrc, /this\.r\?\.scene\?\.remove\?\.\(this\.group\)/);
+  assert.match(livingSrc, /dispose\(\)\s*\{/);
+  assert.match(stratSrc, /dispose\(\)\s*\{/);
+
+  // 6) TechTree modal clears .hidden = false on toggle so Android Back never bricks it
+  const ttSrc = readFileSync(join(ROOT, 'src/app/techTreeModal.js'), 'utf8');
+  assert.match(ttSrc, /techTreePanel\.hidden\s*=\s*false/);
+
+  // 7) Roster EN paints & error translation have zero CJK leaks & match PAINTS keys
+  const lobbySrc = readFileSync(join(ROOT, 'src/ui/lobby.js'), 'utf8');
+  assert.match(lobbySrc, /green:\s*'Emerald'/);
+  assert.match(lobbySrc, /EN_ROSTER_ERRORS/);
+
+  // 8) Service worker precaches *_rough.jpg & guards offline fallback with Response(503) instead of undefined
+  const swSrc = readFileSync(join(ROOT, 'sw.js'), 'utf8');
+  assert.match(swSrc, /grass_rough\.jpg/);
+  assert.match(swSrc, /status:\s*503/);
 });

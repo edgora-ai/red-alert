@@ -249,6 +249,28 @@ export class StrategicIconOverlay {
     }
   }
 
+  dispose() {
+    this.reset();
+    this.clearTextureCache();
+    for (const sp of this.pool) {
+      this.group.remove(sp);
+      sp?.material?.dispose?.();
+    }
+    this.pool = [];
+    for (const hp of this.hotspotPool) {
+      this.group.remove(hp.g);
+      hp.outer?.material?.dispose?.();
+      hp.inner?.material?.dispose?.();
+    }
+    this.hotspotPool = [];
+    if (this._hotspotGeos) {
+      this._hotspotGeos.outerGeo?.dispose?.();
+      this._hotspotGeos.innerGeo?.dispose?.();
+      this._hotspotGeos = null;
+    }
+    this.scene?.remove?.(this.group);
+  }
+
   sync(world, game, camDist, groundAt = null, animTime = 0) {
     if (!world || !Number.isFinite(camDist) || camDist < STRATEGIC_ZOOM_START) {
       if (this.group.visible) this.reset();

@@ -34,6 +34,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -51,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var lastBackPressMs = 0L
     private var lastDisplayRotation = -1
     private var displayListener: DisplayManager.DisplayListener? = null
+    private var lastLoadedDeepLinkQuery = ""
     private var audioFocusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -119,6 +121,9 @@ class MainActivity : AppCompatActivity() {
                     target.endsWith(".glb") -> resp.mimeType = "model/gltf-binary"
                     target.endsWith(".webmanifest") -> resp.mimeType = "application/manifest+json"
                     target.endsWith(".svg") -> resp.mimeType = "image/svg+xml"
+                    target.endsWith(".woff2") -> resp.mimeType = "font/woff2"
+                    target.endsWith(".json") -> resp.mimeType = "application/json"
+                    target.endsWith(".mp3") -> resp.mimeType = "audio/mpeg"
                 }
             }
             resp
@@ -188,6 +193,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.addJavascriptInterface(AndroidNativeBridge(), "AndroidNative")
         val initialQuery = extractDeepLinkQuery(intent)
+        lastLoadedDeepLinkQuery = initialQuery
         val startUrl = if (initialQuery.isNotEmpty()) "https://$APP_HOST/index.html?$initialQuery" else "https://$APP_HOST/index.html"
         webView.loadUrl(startUrl)
 
@@ -221,14 +227,22 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val query = extractDeepLinkQuery(intent)
-        if (query.isNotEmpty() && !webViewDestroyed) {
-            webView.loadUrl("https://$APP_HOST/index.html?$query")
+        if (query.isNotEmpty() && query != lastLoadedDeepLinkQuery && !webViewDestroyed && ::webView.isInitialized) {
+            lastLoadedDeepLinkQuery = query
+            val url = "https://$APP_HOST/index.html?$query"
+            runCatching {
+                webView.evaluateJavascript("try{window.__onAndroidBeforeReload&&window.__onAndroidBeforeReload();}catch(e){}") {
+                    if (!webViewDestroyed) runCatching { webView.loadUrl(url) }
+                }
+            }.onFailure {
+                if (!webViewDestroyed) runCatching { webView.loadUrl(url) }
+            }
         }
     }
 
     private fun extractDeepLinkQuery(src: Intent?): String {
         val uri = src?.data ?: return ""
-        val allowed = setOf("p2p", "lan", "ws", "seed", "mode", "map", "diff", "fund", "grace", "mut", "faction", "doctrine", "lang")
+        val allowed = setOf("p2p", "lan", "ws", "seed", "mode", "map", "diff", "fund", "grace", "mut", "faction", "doctrine", "lang", "mission", "rival", "arena", "live", "seat", "arenaUrl")
         val pairs = mutableListOf<String>()
         runCatching {
             for (k in uri.queryParameterNames) {
@@ -309,8 +323,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestGameAudioFocus() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    private fun requestGameAudioFocus(): Boolean {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
         if (audioFocusRequest == null) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -323,7 +337,8 @@ class MainActivity : AppCompatActivity() {
                 .setOnAudioFocusChangeListener(audioFocusListener, mainHandler)
                 .build()
         }
-        audioFocusRequest?.let { runCatching { am.requestAudioFocus(it) } }
+        val req = audioFocusRequest ?: return true
+        return runCatching { am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }.getOrDefault(true)
     }
 
     private fun abandonGameAudioFocus() {
@@ -333,25 +348,38 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        requestGameAudioFocus()
+        val granted = requestGameAudioFocus()
         applyImmersiveMode()
-        if (!webViewDestroyed) {
+        if (!webViewDestroyed && ::webView.isInitialized) {
             ViewCompat.requestApplyInsets(webView)
             runCatching { webView.onResume() }
-            evalJsSafely("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('resume');}catch(e){}")
+            val focusState = if (granted) "gain" else "loss"
+            evalJsSafely("try{window.__onAndroidAudioFocus&&window.__onAndroidAudioFocus('$focusState');window.__onAndroidLifecycle&&window.__onAndroidLifecycle('resume');}catch(e){}")
         }
     }
 
     override fun onPause() {
         abandonGameAudioFocus()
         if (!webViewDestroyed && ::webView.isInitialized) {
+            var pausedWeb = false
+            val pauseWebNow = Runnable {
+                if (!pausedWeb && !webViewDestroyed && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    pausedWeb = true
+                    runCatching { webView.onPause() }
+                }
+            }
+            mainHandler.postDelayed(pauseWebNow, 120L)
             runCatching {
                 webView.evaluateJavascript(
-                    "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}",
-                    null
-                )
+                    "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
+                ) {
+                    mainHandler.removeCallbacks(pauseWebNow)
+                    pauseWebNow.run()
+                }
+            }.onFailure {
+                mainHandler.removeCallbacks(pauseWebNow)
+                pauseWebNow.run()
             }
-            runCatching { webView.onPause() }
         }
         super.onPause()
     }
