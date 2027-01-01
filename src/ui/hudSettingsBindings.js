@@ -280,7 +280,7 @@ export function initUiSettingsAndDockBindings(ui) {
       for (const id of [
         'restartBtn', 'gearBtn', 'sfxVol', 'musVol', 'muteChk', 'voiceChk',
         'setLangBtn', 'edgeScrollChk', 'camSpeedRng', 'saveGameBtn', 'loadGameBtn',
-        'reopenOnboardBtn', 'keybindsBtn', 'colorblindChk', 'pauseBtn', 'homeBtn',
+        'reopenOnboardBtn', 'keybindsBtn', 'colorblindChk', 'pauseBtn', 'homeBtn', 'extractWinBtn',
       ]) {
         clearNode(document.getElementById(id));
       }

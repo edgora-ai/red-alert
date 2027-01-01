@@ -35,7 +35,8 @@ import { locText } from '../src/i18n/i18n.js';
 import { Sound } from '../src/audio/audio.js';
 import { createMatch } from '../src/sim/match.js';
 import { Input } from '../src/input/input.js';
-import { sanitizeMobilePrompt } from '../src/app/mobileShell.js';
+import { sanitizeMobilePrompt, buildMobileInspectCard } from '../src/app/mobileShell.js';
+import { Scoreboard } from '../src/ui/scoreboard.js';
 import { createMinimapCore } from '../src/engine/minimapCore.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -686,4 +687,55 @@ test('Android Round 5: Mobile tacticalPicker/doctrine, AudioFocus/interrupted an
     const enStr = locText(zh, true);
     assert.ok(!/[\u4e00-\u9fff]/.test(enStr), `EN leak for "${zh}": got "${enStr}"`);
   }
+});
+
+// 10. Round 6 Regressions: Inspect Card Schema, Replay Takeover Roster Close, Replay Enemy Seat Focus, Detached Canvas Guard & Notch-Safe CSS
+test('Android Round 6: buildMobileInspectCard zero undefined, Replay takeover/seats, sync onPause JS eval & #replayBar child selector', () => {
+  // 1) buildMobileInspectCard maps buildHoverCardData fields accurately (never renders undefined!)
+  const built = createMatch({ seed: 202, map: 'plains' });
+  const w = built.world;
+  const derrick = w.buildingsOf('neutral')[0] || w.addBuilding('neutral', 'derrick', 48, 48);
+  const foeTank = w.addUnit('enemy', 'tyrant', Math.min(w.w - 3, derrick.x + 2), derrick.y);
+  w.addUnit('player', 'cheetah', Math.max(2, derrick.x - 1), derrick.y);
+  w.updateFog?.();
+  const neuZh = buildMobileInspectCard(w, derrick, false);
+  assert.ok(neuZh && neuZh.title && !/undefined/i.test(neuZh.title), `neutral inspect title invalid: ${neuZh?.title}`);
+  assert.equal(neuZh.tone, 'neutral');
+  assert.ok(!/undefined/i.test(neuZh.meta), `neutral inspect meta invalid: ${neuZh.meta}`);
+  const foeEn = buildMobileInspectCard(w, foeTank, true);
+  assert.ok(foeEn && foeEn.title && !/undefined/i.test(foeEn.title), `hostile inspect title invalid: ${foeEn?.title}`);
+  assert.equal(foeEn.tone, 'enemy');
+  assert.ok(!/undefined/i.test(foeEn.meta), `hostile inspect meta invalid: ${foeEn.meta}`);
+
+  // 2) Scoreboard.setWorld closes #battleRoster on Replay -> Live Takeover & enables enemy seats in Replay
+  const sbSrc = readFileSync(join(ROOT, 'src/ui/scoreboard.js'), 'utf8');
+  assert.match(sbSrc, /if\s*\(nextWorld\s*&&\s*!nextWorld\.observing\s*&&\s*!nextWorld\.replaying\)\s*this\.setOpen\(false\)/);
+  assert.match(sbSrc, /const\s+disabled\s*=\s*out\s*\|\|\s*\(!world\.spectating\s*&&\s*!world\.replaying\s*&&\s*!ally\)/);
+  assert.equal(typeof Scoreboard, 'function');
+
+  // 3) main.js frameRift resolves live #game canvas (survives renderer.destroy clone) & resets mobileShell match state
+  const mainSrc = readFileSync(join(ROOT, 'src/main.js'), 'utf8');
+  assert.match(mainSrc, /function frameRift\(\)[\s\S]{0,180}getElementById\('game'\)/);
+  assert.match(mainSrc, /app\.canvas\s*=\s*liveCanvas/);
+  assert.match(mainSrc, /app\.mobileShell\?\.resetMatchState\?\.\(\)/);
+
+  // 4) mobileShell.js modularized below 1,750 LOC via mobileFormatters.js
+  const mobLines = readFileSync(join(ROOT, 'src/app/mobileShell.js'), 'utf8').split('\n').length;
+  assert.ok(mobLines < 1750, `mobileShell.js should stay lean after formatter extraction, got ${mobLines} lines`);
+
+  // 5) MainActivity.kt evaluates pause lifecycle hook synchronously BEFORE webView.onPause()
+  const kt = readFileSync(join(ROOT, 'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt'), 'utf8');
+  const pauseBlock = kt.slice(kt.indexOf('override fun onPause()'), kt.indexOf('override fun onStop()'));
+  assert.ok(
+    pauseBlock.indexOf('webView.evaluateJavascript') > 0 &&
+    pauseBlock.indexOf('webView.evaluateJavascript') < pauseBlock.indexOf('webView.onPause()'),
+    'onPause() must evaluate __onAndroidLifecycle synchronously before webView.onPause()',
+  );
+
+  // 6) css/mobile.css uses child selector `#replayBar > button` so `.rp-marker` diamonds are never bloated to 30px
+  const mobCss = readFileSync(join(ROOT, 'css/mobile.css'), 'utf8');
+  assert.match(mobCss, /body\.is-mobile #replayBar > button/);
+  assert.doesNotMatch(mobCss, /body\.is-mobile #replayBar button\b/);
+  assert.match(mobCss, /:has\(#mobileSelCard:not\(\[hidden\]\)\) #mobilePowerDock/);
+  assert.match(mobCss, /\.ps-cancel-btn/);
 });

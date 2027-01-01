@@ -67,6 +67,19 @@ export function initUiDomBindings(ui) {
   if (ui.el.prodStrip) {
     // PR #42 侧栏全局在产产线胶囊交互：左键切页并选中/定位产线（Shift+左键加排 +1；就绪建筑自动拉回基地或快建），右键直接取消一个
     ui.el.prodStrip.onclick = e => {
+      const cancelEl = e.target?.closest?.('.ps-cancel-btn[data-cancel-item]');
+      if (cancelEl) {
+        if (ui.world.observing || ui.world.replaying || ui.world.winner) return;
+        e.stopPropagation();
+        ui.game.userPlay = true;
+        const bldId = cancelEl.dataset.cancelBld ? Number(cancelEl.dataset.cancelBld) : null;
+        ui.world.issueCommand(ui.world.localSide, { type: 'cancelProduce', item: cancelEl.dataset.cancelItem, n: 1, buildingId: bldId });
+        ui.sound?.play?.({ type: 'click' });
+        ui._prodStripSig = '';
+        ui.updateProdStrip();
+        ui.updateBuildGrid();
+        return;
+      }
       const holdEl = e.target?.closest?.('.ps-hold-btn[data-hold-id]');
       if (holdEl) {
         if (ui.world.observing || ui.world.replaying || ui.world.winner) return;
@@ -96,6 +109,9 @@ export function initUiDomBindings(ui) {
           ui.camera.x = bld.x;
           ui.camera.y = bld.y;
           ui.game.userCam = true;
+        }
+        if (typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile')) {
+          window.dispatchEvent(new CustomEvent('fw:mobile-close-drawer'));
         }
         ui.sound?.play?.({ type: 'select', heavy: true });
       } else {

@@ -190,10 +190,12 @@ export function layoutTopLeftHud(doc) {
     dramaBanner: { w: 420, top: 64, h: 66 },
     bossBar: { w: 480, top: 56, h: 74 },
   };
+  const isMob = !!doc.body?.classList?.contains?.('is-mobile');
+  const swClearX = isMob ? 296 : 224;
   for (const cid of Object.keys(centerFallbacks)) {
     const cel = doc.getElementById?.(cid);
-    if (!cel || cel.hidden || cel.classList?.contains?.('hidden')) continue;
-    if (cid === 'alertBanner' && (cel.style?.display === 'none' || !String(cel.textContent || '').trim())) continue;
+    if (!cel || cel.hidden || cel.classList?.contains?.('hidden') || cel.style?.display === 'none') continue;
+    if (cid === 'alertBanner' && !String(cel.textContent || '').trim()) continue;
     const fb = centerFallbacks[cid];
     const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : fb.w;
     const leftEdge = (wrapW - cw) * 0.5;
@@ -202,7 +204,7 @@ export function layoutTopLeftHud(doc) {
       const cTop = parseInt(cel.style?.top, 10) || fb.top;
       const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
       if (leftEdge < 400) leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 10);
-      if (leftEdge < 224) swBannerFloor = Math.max(swBannerFloor, cTop + ch + 10);
+      if (leftEdge < swClearX) swBannerFloor = Math.max(swBannerFloor, cTop + ch + 10);
       if (rightEdge > wrapW - alertW - 24) rightBannerFloor = Math.max(rightBannerFloor, cTop + ch + 8);
     }
   }
@@ -233,8 +235,9 @@ export function layoutTopLeftHud(doc) {
     y += h + s.gap;
   }
 
-  const isMob = !!doc.body?.classList?.contains?.('is-mobile');
-  let rightY = isMob ? Math.max(rightBannerFloor, 144) : rightBannerFloor;
+  const engBtnEl = isMob ? doc.getElementById?.('mobileEngBtn') : null;
+  const mobRightBase = (engBtnEl && !engBtnEl.hidden) ? 172 : 144;
+  let rightY = isMob ? Math.max(rightBannerFloor, mobRightBase) : rightBannerFloor;
   if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
     setStyleIfChanged(alertStripEl, 'top', `${rightY}px`);
     tops.alertStrip = rightY;
@@ -277,8 +280,12 @@ export function layoutTopLeftHud(doc) {
 
 export function layoutTopCenterHud(doc) {
   if (!doc) return {};
+  const isMob = !!doc.body?.classList?.contains?.('is-mobile');
   const riftHud = doc.getElementById?.('riftHUD');
   const objEl = (riftHud && !riftHud.hidden) ? doc.getElementById?.('objective') : null;
+  const campObjEl = isMob ? doc.getElementById?.('campaignObj') : null;
+  const campBonusEl = isMob ? doc.getElementById?.('campaignBonus') : null;
+  const mobModeEl = isMob ? doc.getElementById?.('mobileModeBanner') : null;
   const casterEl = doc.getElementById?.('casterBar');
   const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
@@ -289,6 +296,9 @@ export function layoutTopCenterHud(doc) {
   const dramaEl = doc.getElementById?.('dramaBanner');
 
   const objOpen = !!(objEl && !objEl.hidden);
+  const campObjOpen = !!(campObjEl && !campObjEl.hidden && !campObjEl.classList?.contains?.('hidden'));
+  const campBonusOpen = !!(campBonusEl && !campBonusEl.hidden && !campBonusEl.classList?.contains?.('hidden'));
+  const mobModeOpen = !!(mobModeEl && !mobModeEl.hidden);
   const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
@@ -296,10 +306,13 @@ export function layoutTopCenterHud(doc) {
   const bossOpen = !!(bossEl && !bossEl.hidden);
   const alertOpen = !!(alertEl && !alertEl.hidden && alertEl.style?.display !== 'none' && String(alertEl.textContent || '').trim().length > 0);
   const aimOpen = !!(aimEl && !aimEl.hidden);
-  const dramaOpen = !!(dramaEl && !dramaEl.hidden);
+  const dramaOpen = !!(dramaEl && !dramaEl.hidden && (!isMob || !alertOpen));
 
   // Phase 1: Batch ALL offsetHeight reads before any style.top write
   const hObj = objOpen ? ((objEl.offsetHeight && objEl.offsetHeight > 4) ? objEl.offsetHeight : 54) : 0;
+  const hCampObj = campObjOpen ? ((campObjEl.offsetHeight && campObjEl.offsetHeight > 4) ? campObjEl.offsetHeight : 28) : 0;
+  const hCampBonus = (campBonusOpen && !bossOpen && !dramaOpen) ? ((campBonusEl.offsetHeight && campBonusEl.offsetHeight > 4) ? campBonusEl.offsetHeight : 24) : 0;
+  const hMobMode = mobModeOpen ? ((mobModeEl.offsetHeight && mobModeEl.offsetHeight > 4) ? mobModeEl.offsetHeight : 32) : 0;
   const hCaster = casterOpen ? ((casterEl.offsetHeight && casterEl.offsetHeight > 4) ? casterEl.offsetHeight : 86) : 0;
   const hSurv = survOpen ? ((survEl.offsetHeight && survEl.offsetHeight > 4) ? survEl.offsetHeight : 46) : 0;
   const hSlow = slowOpen ? ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) : 0;
@@ -310,43 +323,54 @@ export function layoutTopCenterHud(doc) {
 
   // Phase 2: Apply dirty-checked style.top writes
   const tops = {};
-  let y = 10;
+  let y = isMob ? 6 : 10;
   if (objOpen) {
     tops.objective = 0;
     y = hObj + 6;
   }
+  if (campObjOpen) {
+    const cTop = parseInt(campObjEl.style?.top, 10) || 4;
+    y = Math.max(y, cTop + hCampObj + 4);
+    if (hCampBonus > 0) y += hCampBonus + 4;
+  }
   if (casterOpen) {
-    const cTop = Math.max(10, y);
+    const cTop = Math.max(isMob ? 6 : 10, y);
     setStyleIfChanged(casterEl, 'top', `${cTop}px`);
     tops.casterBar = cTop;
     y = cTop + hCaster + 8;
   }
   if (survOpen) {
-    const sTop = Math.max(10, y);
+    const sTop = Math.max(isMob ? 4 : 10, y);
     setStyleIfChanged(survEl, 'top', `${sTop}px`);
     tops.survivalHUD = sTop;
-    y = sTop + hSurv + 8;
+    y = sTop + hSurv + (isMob ? 6 : 8);
+  }
+  if (mobModeOpen) {
+    const mTop = Math.max(6, y);
+    setStyleIfChanged(mobModeEl, 'top', `${mTop}px`);
+    tops.mobileModeBanner = mTop;
+    y = mTop + hMobMode + 6;
   }
   if (slowOpen) {
-    const slowTop = Math.max(10, y);
+    const slowTop = Math.max(isMob ? 6 : 10, y);
     setStyleIfChanged(slowEl, 'top', `${slowTop}px`);
     tops.slowMoBanner = slowTop;
     y = slowTop + hSlow + 6;
   }
   if (eventOpen) {
-    const evTop = Math.max(10, y);
+    const evTop = Math.max(isMob ? 6 : 10, y);
     setStyleIfChanged(eventEl, 'top', `${evTop}px`);
     tops.eventPill = evTop;
     y = evTop + hEvent + 6;
   }
   if (bossOpen) {
-    const bossTop = Math.max(10, y);
+    const bossTop = Math.max(isMob ? 6 : 10, y);
     setStyleIfChanged(bossEl, 'top', `${bossTop}px`);
     tops.bossBar = bossTop;
     y = bossTop + hBoss + 6;
   }
   if (alertOpen) {
-    const alertTop = Math.max(10, y);
+    const alertTop = Math.max(isMob ? 6 : 10, y);
     setStyleIfChanged(alertEl, 'top', `${alertTop}px`);
     tops.alertBanner = alertTop;
     y = alertTop + hAlert + 6;
@@ -358,7 +382,7 @@ export function layoutTopCenterHud(doc) {
     y = aimTop + hAim + 6;
   }
   if (dramaOpen) {
-    const dTop = Math.max(12, y);
+    const dTop = Math.max(isMob ? 6 : 12, y);
     setStyleIfChanged(dramaEl, 'top', `${dTop}px`);
     tops.dramaBanner = dTop;
   }

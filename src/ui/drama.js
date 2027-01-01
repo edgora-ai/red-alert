@@ -341,10 +341,10 @@ export class DramaHUD {
       focus = null,
       priority = (tone === 'danger' || tone === 'gold') ? 2 : 1,
     } = payload || {};
-    // Queue lower-priority dialogue behind active critical alerts instead of clobbering or dropping it
+    // Queue lower/equal non-critical dialogue behind active comms instead of clobbering or dropping it
     if (this.commsTtl > 1.8) {
       const curPri = this._lastEva?.priority ?? 1;
-      if (priority < curPri) {
+      if (priority < curPri || (priority <= curPri && priority < 2)) {
         if (priority >= 1 && this._evaQueue.length < 3) this._evaQueue.push({ payload: { ...payload, priority }, duration });
         return;
       }
@@ -489,6 +489,7 @@ export class DramaHUD {
           text: e.lineZh,
           textEn: e.lineEn,
           focus,
+          ...(e.priority != null ? { priority: e.priority } : {}),
         }, earlyOnboard ? 3.8 : 6.8);
       } else if (e.type === 'doctrineProtocol' && e.side === world?.humanSide) {
         const spec = Object.values(DOCTRINE_PROTOCOLS).find(p => p.id === e.protocol);

@@ -29,6 +29,7 @@ export function createReplayController(app) {
   const rpClock = document.getElementById('rpClock');
   let replaySpeedIdx = 1;
   let scrubbingReplay = false;
+  let actionCursor = 0;
   let currentReplayMarkers = [];
 
   function fmtTickClock(ticks) {
@@ -190,6 +191,7 @@ export function createReplayController(app) {
     if (app.sound) app.sound.humanSide = app.world.localSide;
     app.minimap?.setWorld?.(app.world);
     app.ui?.setWorld?.(app.world);
+    app.mobileShell?.syncUi?.();
     if (app.onboarding) app.onboarding.world = app.world;
     const modeKey = res.replayConfig?.modeKey || 'classic';
     const mission = res.replayConfig?.mission ? CAMPAIGN_MISSIONS[res.replayConfig.mission] : null;
@@ -325,7 +327,22 @@ export function createReplayController(app) {
   if (rpPrevMark) rpPrevMark.onclick = () => { jumpReplayHighlight(-1); };
   if (rpNextMark) rpNextMark.onclick = () => { jumpReplayHighlight(1); };
   if (rpScrub) {
-    rpScrub.oninput = () => { scrubbingReplay = true; };
+    rpScrub.oninput = () => {
+      scrubbingReplay = true;
+      const rp = app.replayPlayer;
+      if (rp && rpClock) {
+        const previewTick = Math.round((Number(rpScrub.value) / 1000) * rp.endTick);
+        rpClock.textContent = `${fmtTickClock(previewTick)} / ${fmtTickClock(rp.endTick)}`;
+      }
+    };
+    const resetScrub = () => {
+      if (!scrubbingReplay) return;
+      scrubbingReplay = false;
+      syncReplayBar();
+    };
+    rpScrub.onpointercancel = resetScrub;
+    rpScrub.ontouchcancel = resetScrub;
+    rpScrub.onblur = resetScrub;
     rpScrub.onchange = () => {
       scrubbingReplay = false;
       if (!app.replayPlayer) return;
@@ -337,8 +354,17 @@ export function createReplayController(app) {
     const w = app.world;
     if (!w) return;
     const hot = [...w.entities.values()].filter(e => !e.dead && e.targetId != null);
-    const pick = hot[0] || w.unitsOf('enemy')[0] || w.unitsOf('player')[0];
-    if (pick) { camera.x = pick.x; camera.y = pick.y; game.userCam = true; }
+    const pick = hot.length
+      ? hot[actionCursor++ % hot.length]
+      : (w.unitsOf('enemy')[0] || w.unitsOf('player')[0]);
+    if (pick) {
+      camera.x = pick.x;
+      camera.y = pick.y;
+      app.renderer?.cancelCameraFocus?.();
+      app.renderer?.snapCamera?.();
+      game.userCam = true;
+      app.minimap?.pingFocus?.(pick.x, pick.y, '#ff6852');
+    }
   });
   document.getElementById('rpTakeoverBtn')?.addEventListener('click', () => { takeOverReplay(); });
   document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (app.replayPlayer) copyReplayShareCode(app.replayPlayer.replay); });

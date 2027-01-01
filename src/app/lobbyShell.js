@@ -74,6 +74,9 @@ export function createLobbyShell(app) {
       app.input = null;
       app.ui?.destroy?.();
       app.ui = null;
+      app.minimap?.destroy?.();
+      app.minimap = null;
+      game.minimap = null;
       app.renderer?.destroy?.();
       app.renderer = null;
       game.renderer = null;
@@ -91,7 +94,12 @@ export function createLobbyShell(app) {
       game.isLan = false;
       game.selection.clear();
       game.markers.length = 0;
-      document.body?.classList?.remove('observing', 'survival-mode', 'tactical-slow', 'arena-broadcast');
+      document.body?.classList?.remove(
+        'observing', 'survival-mode', 'tactical-slow', 'arena-broadcast',
+        'mobile-rift-mode', 'mobile-campaign-mode', 'mobile-top-busy',
+        'mobile-onboard-bottom', 'mobile-banner-active', 'mobile-drawer-open',
+      );
+      app.mobileShell?.resetMatchState?.();
       game._musicTheme = null;
       game._musicThemeHold = 0;
       app.sound?.setTacticalSlow?.(false, true);
@@ -107,12 +115,14 @@ export function createLobbyShell(app) {
       for (const id of [
         'replayBar', 'survivalHUD', 'tacticalPicker', 'modulePicker', 'cmdDock', 'riftHUD',
         'swTimers', 'bossBar', 'aceSquadBar', 'battleTicker', 'casterBar', 'alertStrip',
-        'eventPill', 'groupBar', 'hoverCard', 'aimBanner', 'alertBanner', 'advisorPill',
+        'eventPill', 'groupBar', 'hoverCard', 'aimBanner', 'alertBanner', 'slowMoBanner', 'advisorPill',
         'lanHudBadge', 'doctrineWrap', 'battleRoster', 'pingWheel', 'arenaHud', 'arenaLiveCaption', 'glContextBanner',
       ]) {
         const el = document.getElementById(id);
         if (el) el.hidden = true;
       }
+      const abEl = document.getElementById('alertBanner');
+      if (abEl) abEl.style.display = 'none';
       startEl?.classList?.remove('hidden');
       app.career?.syncCareerBadge?.();
       app.career?.renderDailyCard?.();

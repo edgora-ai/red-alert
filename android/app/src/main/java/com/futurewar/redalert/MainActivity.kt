@@ -344,8 +344,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         abandonGameAudioFocus()
-        if (!webViewDestroyed) {
-            evalJsSafely("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}")
+        if (!webViewDestroyed && ::webView.isInitialized) {
+            runCatching {
+                webView.evaluateJavascript(
+                    "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}",
+                    null
+                )
+            }
             runCatching { webView.onPause() }
         }
         super.onPause()

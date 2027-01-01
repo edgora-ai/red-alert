@@ -293,11 +293,14 @@ export class UI {
     if (this.dockBtns) {
       for (const btn of Object.values(this.dockBtns)) if (btn) btn.onclick = null;
     }
+    if (typeof document !== 'undefined') {
+      for (const id of ['tacticalPicker', 'modulePicker', 'groupBar', 'overlayMerit']) {
+        const el = document.getElementById(id); if (el) el.innerHTML = '';
+      }
+    }
     this._disposeDomBindings?.();
     this._disposeDomBindings = null;
-    this.world = null;
-    this.input = null;
-    this.renderer = null;
+    this.world = this.input = this.renderer = null;
   }
 
   showStreak(label, sub = '', tier = 2) {
@@ -397,14 +400,15 @@ export class UI {
         `<span class="bcount" style="display:none"></span><span class="bcancel" aria-label="Cancel">−</span><span class="block"></span><span class="bprog"></span>`);
       // 左键下单（Shift 或移动端 ×5 批量；点移动端 − 撤单；V84 前置未解锁自动高亮根前置）
       btn.onclick = (e) => {
-        if (btn._lpFired) { btn._lpFired = false; return; }
+        if (btn._lpFiredUntil && performance.now() < btn._lpFiredUntil) { btn._lpFiredUntil = 0; return; }
         if (this.world.observing || this.world.replaying || this.world.winner) return;
         this.game.userPlay = true;
         const me = this.world.localSide;
         const qty = (e.shiftKey || (UNITS[item] && this.mobileBatchQty === 5)) ? 5 : 1;
         if (e.target?.closest?.('.bcancel')) {
           e.stopPropagation();
-          return void this.world.issueCommand(me, { type: 'cancelProduce', item, n: qty });
+          this.world.issueCommand(me, { type: 'cancelProduce', item, n: qty });
+          this.updateBuildGrid(); this.updateProdStrip(); return;
         }
         const jump = resolvePrereqJumpTarget(this.world, me, item);
         if (jump && jump.buildable && jump.actionItem !== item) {
