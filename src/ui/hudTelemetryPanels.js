@@ -341,8 +341,9 @@ export function updateProdStrip(ui) {
     const holdChip = (!r.ready && !r.poweredOff)
       ? `<span class="ps-hold-btn${r.onHold ? ' active' : ''}" data-hold-id="${r.id}" title="${r.onHold ? (en ? 'Resume production' : '恢复生产') : (en ? 'Put queue ON HOLD (preserves progress)' : '暂挂生产（保留当前进度）')}">${r.onHold ? '▶' : '⏸'}</span>`
       : '';
+    const cancelChip = `<span class="ps-cancel-btn" data-cancel-item="${r.item}" data-cancel-bld="${r.id}" title="${en ? 'Cancel 1 queued item' : '取消 1 项排队'}">×</span>`;
     return `<button type="button" class="${cls}" data-id="${r.id}" data-tab="${r.tab}" data-item="${r.item}" data-ready="${r.ready ? 1 : 0}" title="${tip}">`
-      + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span>${holdChip}</div>`
+      + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span>${holdChip}${cancelChip}</div>`
       + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
   }).join('');
 }

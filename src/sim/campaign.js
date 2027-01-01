@@ -346,6 +346,7 @@ export class CampaignDirector {
         type: 'characterComms',
         speaker: 'hero',
         tone: 'gold',
+        priority: 1,
         callsignZh: CANONICAL_CHARACTERS.vanguard.callsignZh,
         callsignEn: CANONICAL_CHARACTERS.vanguard.callsignEn,
         titleZh: '破晓突击 · 武器全开',

@@ -143,6 +143,7 @@ export class Scoreboard {
   setWorld(nextWorld) {
     this.world = nextWorld;
     this.observing = undefined;
+    if (nextWorld && !nextWorld.observing && !nextWorld.replaying) this.setOpen(false);
     this.update();
   }
 
@@ -185,7 +186,7 @@ export class Scoreboard {
       const side = row.dataset.side, seat = world.sides[side];
       const out = world.eliminated.has(side);
       const ally = world.allied(me, side);
-      const disabled = out || (!world.spectating && !ally);
+      const disabled = out || (!world.spectating && !world.replaying && !ally);
       if (row.disabled !== disabled) row.disabled = disabled;
       row.classList.toggle('out', out);
       const nameEl = row.querySelector('strong');

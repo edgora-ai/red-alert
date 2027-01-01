@@ -139,9 +139,13 @@ export function createUiHudPanels() {
           const doc = typeof document !== 'undefined' ? document : null;
           const vis = id => {
             const el = doc?.getElementById?.(id);
-            return el && !el.hidden && !el.classList?.contains?.('hidden') ? 1 : 0;
+            if (!el || el.hidden || el.classList?.contains?.('hidden') || el.style?.display === 'none') return 0;
+            if (id === 'alertBanner' && !String(el.textContent || '').trim()) return 0;
+            return 1;
           };
-          const sig = `${vis('casterBar')}${vis('eventPill')}${vis('survivalHUD')}${vis('bossBar')}${vis('dramaBanner')}${vis('alertBanner')}${vis('campaignObj')}${vis('campaignBonus')}${vis('swTimers')}${vis('evaComms')}${vis('arenaHud')}${window?.innerWidth || 0}x${window?.innerHeight || 0}`;
+          const alertOn = vis('alertBanner');
+          const dramaOn = alertOn ? 0 : vis('dramaBanner');
+          const sig = `${vis('casterBar')}${vis('eventPill')}${vis('survivalHUD')}${vis('bossBar')}${dramaOn}${alertOn}${vis('mobileModeBanner')}${vis('campaignObj')}${vis('campaignBonus')}${vis('swTimers')}${vis('evaComms')}${vis('arenaHud')}${vis('mobileEngBtn')}${window?.innerWidth || 0}x${window?.innerHeight || 0}`;
           if (sig === ui._mobLayoutSig && ((ui._mobLayoutSeq = (ui._mobLayoutSeq || 0) + 1) % 8 !== 0)) return;
           ui._mobLayoutSig = sig;
         }

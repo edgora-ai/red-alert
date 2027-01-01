@@ -110,7 +110,8 @@ try {
 } catch (e) { showFatal(e.message); console.error(e); }
 
 function frameRift() {
-  const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+  const c = (typeof document !== 'undefined' && document.getElementById('game')) || app.canvas || canvas;
+  const aspect = (c?.clientWidth || 1) / Math.max(1, c?.clientHeight || 1);
   camera.dist = Math.max(15.5, Math.min(34, 15 / aspect));
   camera.yaw = aspect < 0.9 ? -0.52 : 0.39;
 }
@@ -225,6 +226,8 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   }
 
   const liveCanvas = (typeof document !== 'undefined' && document.getElementById('game')) || canvas;
+  app.canvas = liveCanvas;
+  app.mobileShell?.resetMatchState?.();
   try {
     if (app.renderer) app.renderer.setWorld(world);
     else app.renderer = new Renderer(liveCanvas, world, camera, game);
@@ -501,13 +504,13 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       ttl: 460,
     });
   } else {
-    world.messages.push({
-      side: 'player',
-      text: world.rift
-        ? (isEn() ? 'Press [U] to Rally to Rift · Hold solo for +1 pt/s, first to 75 wins!' : '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜')
-        : (isEn() ? 'Commander: Build a Power Plant, Barracks & Harvesters to expand! (B/N/C/K switch tabs)' : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）'),
-      ttl: 420,
-    });
+    const mob = !!app.mobileShell?.isTouchUi;
+    const msg = world.rift
+      ? (mob ? (isEn() ? 'Tap Rally to move into Rift · Hold solo for +1 pt/s, first to 75 wins!' : '点底部「集结」进圈 · 独占每秒得 1 分，先到 75 分获胜')
+        : (isEn() ? 'Press [U] to Rally to Rift · Hold solo for +1 pt/s, first to 75 wins!' : '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜'))
+      : (mob ? (isEn() ? 'Commander: Tap Build to place a Power Plant, Barracks & Harvesters!' : '指挥官：点右下角「建造」起电厂、兵营与矿车，迅速扩张采矿线！')
+        : (isEn() ? 'Commander: Build a Power Plant, Barracks & Harvesters to expand! (B/N/C/K switch tabs)' : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）'));
+    world.messages.push({ side: 'player', text: msg, ttl: 420 });
   }
   if (world.mutators?.length && !world.dailyChallenge) {
     const label = formatMutatorLabels(world.mutators, isEn());
