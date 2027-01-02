@@ -745,7 +745,10 @@ export function createAgentArenaServer({
               client.ws.sendJson({ type: 'arena_error', message: 'Human seat claim required for arena_cmd' });
               return;
             }
-            if (!isPlayerAllowedCommand(msg.cmd.type)) {
+            const cmdAllowed = room?.adapter?.isAllowedCommand
+              ? room.adapter.isAllowedCommand(msg.cmd.type)
+              : isPlayerAllowedCommand(msg.cmd.type);
+            if (!cmdAllowed) {
               client.ws.sendJson({ type: 'arena_error', message: `Command "${msg.cmd.type}" is not allowed` });
               return;
             }
