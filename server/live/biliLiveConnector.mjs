@@ -5,9 +5,13 @@
 
 import https from 'node:https';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { CONNECT_STATE } from '../shared/states.mjs';
+
+const inflateAsync = promisify(zlib.inflate);
+const brotliDecompressAsync = promisify(zlib.brotliDecompress);
 
 export const BILI_OP = {
   HEARTBEAT: 2,
@@ -89,6 +93,61 @@ export function decodeBiliPackets(rawInput, depth = 0, budget = { bytes: 0, pack
             : zlib.brotliDecompressSync(body, { maxOutputLength: remainingBytes });
           budget.bytes += decompressed.length;
           out.push(...decodeBiliPackets(decompressed, depth + 1, budget));
+        } catch { /* ignore malformed or oversized compressed packet */ }
+      } else {
+        budget.packets++;
+        try {
+          const json = JSON.parse(body.toString('utf8'));
+          out.push({ op, protover, data: json });
+        } catch { /* ignore non-JSON frame */ }
+      }
+    }
+  }
+  return out;
+}
+
+export async function decodeBiliPacketsAsync(rawInput, depth = 0, budget = { bytes: 0, packets: 0 }) {
+  if (depth > 3 || budget.packets >= MAX_PACKETS_PER_FRAME) return [];
+  const buf = Buffer.isBuffer(rawInput) ? rawInput : Buffer.from(rawInput);
+  const out = [];
+  let offset = 0;
+
+  while (offset + HEADER_LEN <= buf.length && budget.packets < MAX_PACKETS_PER_FRAME) {
+    const packetLen = buf.readUInt32BE(offset);
+    const headerLen = buf.readUInt16BE(offset + 4);
+    const protover = buf.readUInt16BE(offset + 6);
+    const op = buf.readUInt32BE(offset + 8);
+    if (packetLen < HEADER_LEN || headerLen < HEADER_LEN || headerLen > packetLen || offset + packetLen > buf.length) {
+      break;
+    }
+    const body = buf.subarray(offset + headerLen, offset + packetLen);
+    offset += packetLen;
+
+    if (op === BILI_OP.HEARTBEAT_REPLY) {
+      budget.packets++;
+      const popularity = body.length >= 4 ? body.readUInt32BE(0) : 0;
+      out.push({ op, protover, popularity });
+      continue;
+    }
+    if (op === BILI_OP.AUTH_REPLY) {
+      budget.packets++;
+      try {
+        out.push({ op, protover, data: JSON.parse(body.toString('utf8')) });
+      } catch {
+        out.push({ op, protover, data: { code: 0 } });
+      }
+      continue;
+    }
+    if (op === BILI_OP.MESSAGE) {
+      if (protover === 2 || protover === 3) {
+        const remainingBytes = Math.max(0, MAX_DECOMPRESSED_BYTES - budget.bytes);
+        if (remainingBytes < HEADER_LEN) break;
+        try {
+          const decompressed = protover === 2
+            ? await inflateAsync(body, { maxOutputLength: remainingBytes })
+            : await brotliDecompressAsync(body, { maxOutputLength: remainingBytes });
+          budget.bytes += decompressed.length;
+          out.push(...(await decodeBiliPacketsAsync(decompressed, depth + 1, budget)));
         } catch { /* ignore malformed or oversized compressed packet */ }
       } else {
         budget.packets++;
@@ -273,7 +332,8 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
         else if (ev.data && typeof ev.data.arrayBuffer === 'function') buf = Buffer.from(await ev.data.arrayBuffer());
         else return;
 
-        const packets = decodeBiliPackets(buf);
+        const packets = await decodeBiliPacketsAsync(buf);
+        if (myEpoch !== epoch || ws !== sock) return;
         const batch = [];
         for (const pkt of packets) {
           if (pkt.op === BILI_OP.AUTH_REPLY) {

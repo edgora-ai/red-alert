@@ -540,19 +540,20 @@ export function flashEntity(ren, rec, intensity, side) {
   rec.flashed = intensity > 0;
   rec.group.traverse(m => {
     if (!m.isMesh || !m.material || !m.material.emissive) return;
+    if (intensity <= 0) {
+      if (m.userData._emi === undefined) return;
+      m.material.emissive.setHex(m.userData._emi);
+      m.material.emissiveIntensity = m.userData._emiI;
+      return;
+    }
     if (m.userData._emi === undefined) {
       const isSharedMat = Boolean(rec.batch?.materials?.has(m.material) || m.material.userData?.shared);
       if (isSharedMat) m.material = cloneInstanceMaterial(m.material);
       m.userData._emi = m.material.emissive.getHex();
       m.userData._emiI = m.material.emissiveIntensity ?? 1;
     }
-    if (intensity > 0) {
-      // P0-A: 清脆动能受击金属高光（白天团战清晰可见但不破坏装甲轮廓细节，归零后立即回 GPU 合批）
-      m.material.emissive.setHex(side === 'iron' ? 0xff4264 : side === 'enemy' ? 0xffb478 : 0xa8d8ff);
-      m.material.emissiveIntensity = intensity;
-    } else {
-      m.material.emissive.setHex(m.userData._emi);
-      m.material.emissiveIntensity = m.userData._emiI;
-    }
+    // P0-A: 清脆动能受击金属高光（白天团战清晰可见但不破坏装甲轮廓细节，归零后立即回 GPU 合批）
+    m.material.emissive.setHex(side === 'iron' ? 0xff4264 : side === 'enemy' ? 0xffb478 : 0xa8d8ff);
+    m.material.emissiveIntensity = intensity;
   });
 }
