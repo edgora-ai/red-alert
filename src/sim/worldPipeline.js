@@ -122,7 +122,9 @@ export function createWorldTickPipeline() {
           } else {
             if (e._chainFuse > 0) {
               if (--e._chainFuse <= 0) {
-                w.killEntity(e, e._chainKiller || null);
+                const chainKiller = (e._chainKillerId != null && e._chainKillerId >= 0 ? w.entities.get(e._chainKillerId) : null)
+                  || (e._chainKillerSide ? { side: e._chainKillerSide, dead: false, id: -1 } : null);
+                w.killEntity(e, chainKiller);
                 continue;
               }
             }

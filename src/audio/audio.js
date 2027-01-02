@@ -162,15 +162,19 @@ export class Sound {
       this.loadSfx(id).catch(() => {});
       return false;
     }
-    // Global polyphony cap (36 concurrent SFX voices) to prevent audio-thread underruns in 100+ unit battles
-    const isUrgent = priority || spec.cat === 'ui' || out === this.voiceBus;
+    // Global polyphony cap (36 concurrent SFX voices) to prevent audio-thread underruns in 100+ unit battles;
+    // exempt music drums (cat === 'music') so BGM rhythm never drops out in big clashes, and return false on drop!
+    const isMusic = spec.cat === 'music' || out === this.musicBus;
+    const isUrgent = priority || spec.cat === 'ui' || out === this.voiceBus || isMusic;
     this._activeSfx = this._activeSfx || 0;
-    if (!isUrgent && this._activeSfx >= 36) return true;
+    if (!isUrgent && this._activeSfx >= 36) return false;
     const t0 = ctx.currentTime + Math.max(0, delay);
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    this._activeSfx++;
-    src.onended = () => { this._activeSfx = Math.max(0, (this._activeSfx || 1) - 1); };
+    if (!isMusic) {
+      this._activeSfx++;
+      src.onended = () => { this._activeSfx = Math.max(0, (this._activeSfx || 1) - 1); };
+    }
     const spread = rateSpread ?? spec.rateSpread ?? 0.05;
     const jitter = spread > 0 ? (1 + (Math.random() * 2 - 1) * spread) : 1;
     const slowScale = (this.tacticalSlow && spec.cat !== 'ui') ? 0.82 : 1.0;

@@ -293,9 +293,8 @@ export class OnboardingCoach {
       const usedSuper = (myStats?.superFired || 0) > 0;
       if (usedPower || usedRift || usedUnitSkill || usedSuper) this.advance();
     } else if (step.id === 'surge_finish') {
-      const gotKill = (myStats?.kills || 0) > this.initKills;
       const surged = (w.rewards?.surgeActiveUntil || 0) > w.tickCount;
-      if (gotKill || surged) this.complete();
+      if (surged) this.complete();
     }
   }
 

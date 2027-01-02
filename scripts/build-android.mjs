@@ -25,7 +25,9 @@ const OUT_APK = join(RELEASE_DIR, 'FutureWar-Android.apk');
 const CACHE_ROOT = join(homedir(), '.cache', 'futurewar-android');
 
 const args = new Set(process.argv.slice(2));
-const isRelease = args.has('--release');
+const isAab = args.has('--aab');
+const isRelease = args.has('--release') || isAab;
+const allowDebugSign = args.has('--allow-debug-sign');
 const shouldInstall = args.has('--install');
 const syncOnly = args.has('--sync-only');
 
@@ -252,28 +254,35 @@ if (proxy) console.log(`[android] Proxy:     ${proxy.proto}://${proxy.host}:${pr
 ensureSdkPackages(sdkRoot, buildEnv, proxy);
 writeFileSync(join(ANDROID_DIR, 'local.properties'), `sdk.dir=${sdkRoot.replace(/\\/g, '\\\\')}\n`);
 
+if (isRelease && !process.env.RELEASE_STORE_FILE && !allowDebugSign) {
+  throw new Error('Release/AAB build requires RELEASE_STORE_FILE (or pass --allow-debug-sign for local unsigned test).');
+}
+if (allowDebugSign) buildEnv.ALLOW_DEBUG_RELEASE_SIGN = '1';
 const gradleCmd = resolveGradleBin();
-const task = isRelease ? ':app:assembleRelease' : ':app:assembleDebug';
-console.log(`[android] Step 3/4: Compiling signed Android APK (${task} via ${gradleCmd})...`);
+const task = isAab ? ':app:bundleRelease' : (isRelease ? ':app:assembleRelease' : ':app:assembleDebug');
+console.log(`[android] Step 3/4: Compiling signed Android ${isAab ? 'AAB' : 'APK'} (${task} via ${gradleCmd})...`);
 run(gradleCmd, [task, '--no-daemon', ...gradleProxyArgs], { cwd: ANDROID_DIR, env: buildEnv });
 
-const builtApk = isRelease
-  ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
-  : join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+const builtArtifact = isAab
+  ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
+  : (isRelease
+    ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+    : join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'));
 
-if (!existsSync(builtApk)) {
-  throw new Error(`APK 输出未找到: ${builtApk}`);
+if (!existsSync(builtArtifact)) {
+  throw new Error(`Android 输出未找到: ${builtArtifact}`);
 }
 
 mkdirSync(RELEASE_DIR, { recursive: true });
-cpSync(builtApk, OUT_APK);
+const outArtifact = isAab ? join(RELEASE_DIR, 'FutureWar-Android.aab') : OUT_APK;
+cpSync(builtArtifact, outArtifact);
 
-const bytes = readFileSync(OUT_APK);
+const bytes = readFileSync(outArtifact);
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 const sizeMb = (bytes.length / (1024 * 1024)).toFixed(2);
 
-console.log('[android] Step 4/4: APK ready!');
-console.log(`  APK:    ${OUT_APK}`);
+console.log(`[android] Step 4/4: ${isAab ? 'AAB' : 'APK'} ready!`);
+console.log(`  Output: ${outArtifact}`);
 console.log(`  Size:   ${sizeMb} MB (${bytes.length} bytes)`);
 console.log(`  SHA256: ${sha256}`);
 console.log('');

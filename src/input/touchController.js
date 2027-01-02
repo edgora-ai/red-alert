@@ -345,11 +345,12 @@ export function onTouchStart(inp, e) {
     return;
   }
 
-  // 默认 'pan' 模式：立刻拖动 = 带惯性单指滑屏；停住 220ms 亮青环后拖动 = 自由拉框群选；停住 480ms 不动 = 攻移
+  // 默认 'pan' 模式：立刻拖动 = 带惯性单指滑屏；停住 220ms 亮青环后拖动 = 自由拉框群选（与长按攻移严格互斥，避免停顿 260ms 误触攻移）
   inp.touchPan = { x, y, cx: inp.cam.x, cy: inp.cam.y, lastX: inp.cam.x, lastY: inp.cam.y, lastT: now, vx: 0, vy: 0, moved: false };
   inp.holdBoxTimer = setTimeout(() => {
     inp.holdBoxTimer = null;
     if (!inp.touchTap || inp.touchTap.moved || inp.touchTap.longFired || inp.world.winner || !inp.renderer) return;
+    if (inp.longTimer) { clearTimeout(inp.longTimer); inp.longTimer = null; }
     inp.touchTap.holdArmed = true;
     inp.touchTap.mode = 'box';
     inp.touchPan = null;
@@ -360,7 +361,7 @@ export function onTouchStart(inp, e) {
 
   inp.longTimer = setTimeout(() => {
     inp.longTimer = null;
-    if (!inp.touchTap || inp.touchTap.moved || inp.world.winner || !inp.renderer) return;
+    if (!inp.touchTap || inp.touchTap.moved || inp.touchTap.holdArmed || inp.world.winner || !inp.renderer) return;
     inp.touchTap.longFired = true;
     showHoldRing(0, 0, false);
     const t = inp.s2t(px, py);

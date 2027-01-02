@@ -49,22 +49,25 @@ export function createSaveController(app) {
 
   function syncLobbyFromSnapshot(restored) {
     if (typeof document === 'undefined' || !restored) return;
-    const modeKey = restored.modeKey || 'classic';
+    const meta = restored.meta || {};
+    const modeKey = restored.modeKey || meta.modeKey || 'classic';
+    const missionId = restored.mission || meta.missionId || null;
+    const mapKey = restored.map || meta.mapType || null;
     for (const b of document.querySelectorAll('.mode-btn')) {
       const on = b.dataset.mode === modeKey;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     }
-    if (restored.mission) {
+    if (missionId) {
       for (const b of document.querySelectorAll('.mission-btn')) {
-        const on = b.dataset.mission === restored.mission;
+        const on = b.dataset.mission === missionId;
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
       }
     }
-    if (restored.map) {
+    if (mapKey) {
       for (const b of document.querySelectorAll('.map-btn')) {
-        const on = b.dataset.map === restored.map;
+        const on = b.dataset.map === mapKey;
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
       }

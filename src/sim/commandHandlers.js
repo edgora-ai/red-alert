@@ -124,4 +124,30 @@ export function createRedAlertCommands() {
   });
 }
 
+export const SERVER_ONLY_COMMANDS = new Set([
+  'audienceDrop',
+  'audienceMutator',
+  'audienceSupport',
+  'suddenDeath',
+  'onboardBonus',
+]);
+
+export const PLAYER_ALLOWED_COMMANDS = new Set([
+  'produce', 'cancelProduce', 'prioritizeQueue', 'build', 'placeNearBase', 'cancelPlace',
+  'rally', 'clearRally', 'toggleLoop', 'togglePower', 'toggleHoldProd', 'shedPower',
+  'sell', 'repairBuilding', 'repairAll',
+  'move', 'attackmove', 'formation', 'reverse', 'retreatRepair', 'patrol', 'hold',
+  'toggleHoldFire', 'escort', 'callEscort', 'stop', 'scatter',
+  'attack', 'forceFire', 'turretFocus', 'attackBridge', 'harvest', 'returnOre',
+  'capture', 'hijack', 'fieldRepair', 'garrison', 'embark', 'evacuate', 'deploy',
+  'unloadAt', 'unloadOne', 'smoke',
+  'superstrike', 'power', 'unitSkill', 'surge', 'doctrineProtocol', 'pickChoice',
+  'ping', 'transfer', 'contest', 'pickModule', 'blink', 'field', 'nova',
+  'setAutoMacro', 'resign',
+]);
+
+export function isPlayerAllowedCommand(type) {
+  return typeof type === 'string' && PLAYER_ALLOWED_COMMANDS.has(type);
+}
+
 export const RED_ALERT_COMMANDS = createRedAlertCommands();

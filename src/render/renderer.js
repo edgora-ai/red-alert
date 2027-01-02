@@ -222,11 +222,12 @@ export class Renderer {
         void main() {
           vec3 d = normalize(vDir);
           vec3 col = mix(uHorizon, uZenith, pow(clamp(d.y, 0.0, 1.0), 0.6));
-          // 地平线以下柔和过渡到生态地面暗色，与 38 格地形外裙无缝衔接
           col = mix(uGround, col, smoothstep(-0.22, 0.03, d.y));
           float sd = max(dot(d, normalize(uSun)), 0.0);
           col += vec3(1.0, 0.86, 0.58) * (pow(sd, 360.0) * 1.45 + pow(sd, 9.0) * 0.20) * smoothstep(-0.08, 0.06, d.y);
           gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     });
     this.skyMat = mat;

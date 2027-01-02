@@ -161,7 +161,7 @@ export const MCP_TOOLS = [
   },
 ];
 
-export async function callMcpTool(manager, name, args = {}) {
+export async function callMcpTool(manager, name, args = {}, ctx = {}) {
   switch (name) {
     case 'arena_get_catalog':
       return manager.getCatalog();
@@ -193,6 +193,8 @@ export async function callMcpTool(manager, name, args = {}) {
       return manager.observe(args.matchId, {
         side: args.side || null,
         fullVision: !!args.fullVision,
+        token: args.token || null,
+        isAdmin: args.token ? false : (ctx.isAdmin !== false),
       });
     case 'arena_act':
       return manager.submitActions(args.matchId, {
@@ -219,7 +221,11 @@ export async function callMcpTool(manager, name, args = {}) {
       return manager.observe(args.matchId, { side: args.side });
     }
     case 'arena_control':
-      return manager.controlMatch(args.matchId, args);
+      return manager.controlMatch(args.matchId, {
+        ...args,
+        token: args.token || null,
+        isAdmin: args.token ? false : (ctx.isAdmin !== false),
+      });
     case 'arena_get_broadcast_brief':
       return manager.getBroadcastBrief(args.matchId);
     case 'arena_anchor_speak':
@@ -231,7 +237,7 @@ export async function callMcpTool(manager, name, args = {}) {
   }
 }
 
-export async function handleMcpJsonRpc(manager, rpc) {
+export async function handleMcpJsonRpc(manager, rpc, ctx = {}) {
   if (!rpc || typeof rpc !== 'object' || rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !rpc.method) {
     return {
       jsonrpc: '2.0',
@@ -267,7 +273,7 @@ export async function handleMcpJsonRpc(manager, rpc) {
     if (method === 'tools/call') {
       const toolName = params?.name;
       const toolArgs = params?.arguments || {};
-      const data = await callMcpTool(manager, toolName, toolArgs);
+      const data = await callMcpTool(manager, toolName, toolArgs, ctx);
       return {
         jsonrpc: '2.0',
         id,

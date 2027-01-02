@@ -1,6 +1,7 @@
 // Zero-Dependency HTTP, CORS, Origin-CSRF, Loopback Auth & Outbound SSRF Guardrails
 // Shared by `server/agentServer.mjs` and `server/anchor/anchorAgent.mjs`.
 
+import crypto from 'node:crypto';
 import dns from 'node:dns';
 import net from 'node:net';
 
@@ -66,18 +67,35 @@ export function extractAuthToken(req, urlObj = null) {
   return '';
 }
 
+const PROXY_FORWARD_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'cf-connecting-ip'];
+
+export function hasProxyForwardHeaders(req) {
+  const hdrs = req?.headers;
+  if (!hdrs) return false;
+  return PROXY_FORWARD_HEADERS.some(h => Boolean(hdrs[h]));
+}
+
+function constantTimeTokenEqual(a, b) {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(String(a), 'utf8');
+  const bufB = Buffer.from(String(b), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 // Two-tier write authorization:
 //   - admin=true  (/channel, /anchor/config, /anchor/memory, /bridge/*):
 //       if bridgeToken configured -> ALWAYS require valid token (even from loopback)
-//       if bridgeToken unset      -> ONLY allow loopback remoteAddress
+//       if bridgeToken unset      -> ONLY allow direct non-proxied loopback remoteAddress
 //   - admin=false (match creation/control/delete, /anchor/trigger, /viewers, /mcp, WS writes):
-//       if valid bridgeToken supplied -> allow
-//       else allow ONLY loopback remoteAddress (non-loopback remote clients -> 401!)
-export function isRequestWriteAuthorized(req, { bridgeToken = null, admin = false, urlObj = null } = {}) {
+//       if valid bridgeToken supplied -> allow (constant-time compare)
+//       if requireToken=true or reverse-proxy headers present -> NEVER trust loopback remoteAddress
+//       else allow ONLY direct non-proxied loopback remoteAddress (non-loopback -> 401!)
+export function isRequestWriteAuthorized(req, { bridgeToken = null, admin = false, urlObj = null, requireToken = false } = {}) {
   const supplied = extractAuthToken(req, urlObj);
-  const hasValidToken = !!(bridgeToken && supplied && supplied === bridgeToken);
-  if (hasValidToken) return true;
-  if (admin && bridgeToken) return false;
+  if (bridgeToken && constantTimeTokenEqual(supplied, bridgeToken)) return true;
+  if ((admin && bridgeToken) || requireToken) return false;
+  if (hasProxyForwardHeaders(req)) return false;
   return isLoopbackAddress(req?.socket?.remoteAddress);
 }
 

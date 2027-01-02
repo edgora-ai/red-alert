@@ -107,6 +107,13 @@ export function cmdProduce(world, side, item, n = 1) {
   return true;
 }
 
+function advanceQueueHead(b) {
+  b.queue.shift();
+  const next = b.queue[0];
+  b.progress = (next && b._savedProg?.[next]) || 0;
+  if (next && b._savedProg) delete b._savedProg[next];
+}
+
 export function refundProduction(world, side, item) {
   const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
   world.credits[side] += def.cost;
@@ -386,7 +393,7 @@ export function cmdPlace(world, side, tx, ty) {
   world.sides[side].placing = null;
   // 从建造厂队列移除该项目
   const yard = world.buildingsOf(side).find(y => y.queue[0] === item);
-  if (yard) { yard.queue.shift(); yard.progress = 0; }
+  if (yard) advanceQueueHead(yard);
   if (side === world.humanSide) world.events.push({ type: 'place' });
   // 精炼厂附赠采矿车
   if (def.grants) world.spawnUnitNear(side, def.grants, b);
@@ -399,7 +406,7 @@ export function cmdCancelPlace(world, side) {
   if (!item) return false;
   world.sides[side].placing = null;
   const yard = world.buildingsOf(side).find(y => y.queue[0] === item);
-  if (yard) { yard.queue.shift(); yard.progress = 0; }
+  if (yard) advanceQueueHead(yard);
   world.refundProduction(side, item);
   return true;
 }
@@ -803,7 +810,7 @@ export function updateProduction(world, b, lines) {
         world.recordCombatEvent?.({ kind: 'superArming', side: b.side, readyInSec: 30 });
       }
     }
-    b.queue.shift(); b.progress = 0;
+    advanceQueueHead(b);
     if (b.side === world.humanSide) {
       world.messages.push({ side: b.side, text: `${up.name} 研发完成：${up.desc}`, ttl: 180 });
       world.events.push({ type: 'techDone' });
@@ -818,7 +825,7 @@ export function updateProduction(world, b, lines) {
   } else {
     const u = world.spawnUnitNear(b.side, item, b);
     if (!u) { b.progress = total; return; } // 出口被堵，等待
-    b.queue.shift(); b.progress = 0;
+    advanceQueueHead(b);
     consumeStolenVetBlueprint(world, b.side, u);
     // PR #35 循环造兵：若产线已开启循环且资金充足，自动续排同款非唯一兵种
     if (b.repeatLoop && !UNITS[item]?.uniqueHero && b.queue.length < 6) {

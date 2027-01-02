@@ -241,9 +241,9 @@ export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
     world.fx.push({ type: 'bossInterruptFx', x: e.x, y: e.y, ttl: 20, max: 20 });
     world.events.push({ type: 'bossInterrupt', x: e.x, y: e.y, unitType: e.type, kind: tg.kind });
     if (applyDamageFn) {
-      const intrKiller = e._stunAttacker && world.hostile(e._stunAttacker.side, e.side)
-        ? e._stunAttacker
-        : null;
+      const stunSrc = (e._stunAttackerId != null && e._stunAttackerId >= 0 ? world.entities.get(e._stunAttackerId) : null)
+        || (e._stunAttackerSide ? { side: e._stunAttackerSide, dead: false, id: -1 } : null);
+      const intrKiller = stunSrc && world.hostile(stunSrc.side, e.side) ? stunSrc : null;
       applyDamageFn(world, e, TACTIC_RULES.interruptBonusDmg, 'energy', intrKiller, { noFlank: true, noCombo: true, friendlyFire: true });
     }
     return;

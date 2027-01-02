@@ -21,7 +21,7 @@ const MAX_TEXT_LEN = 64;
 const MAX_CONCURRENT = 2;
 const SYNTH_TIMEOUT_MS = 7500;
 const COSYVOICE_TIMEOUT_MS = 4200;
-const DEFAULT_COSYVOICE_URL = 'http://192.168.4.12:50000';
+const DEFAULT_COSYVOICE_URL = '';
 const SAFE_TTS_AUDIO_MIME_RE = /^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|flac|aiff)$/i;
 
 // Direct TCP HTTP/HTTPS helper immune to HTTP_PROXY/ALL_PROXY env vars for LAN GPU servers (e.g. 192.168.4.12:50000)

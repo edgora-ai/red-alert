@@ -74,7 +74,7 @@ export class World {
     this.spectating = spectate || !this.humanSide;
     this.eliminated = new Set();
     this.standardDuel = this.seats.length === 2 && this.seats[0].role === 'human'
-      && this.seats.every(seat => !seat.spawn && seat.faction === seat.side);
+      && this.seats.every(seat => !seat.spawn);
     this.credits = this.perSide(() => ECON.startCredits);
     this.power = this.perSide(() => ({ supply: 0, demand: 0, low: false }));
     this.productionLines = this.perSide(() => ({ barracks: 0, factory: 0 }));
@@ -459,7 +459,8 @@ export class World {
         if (other._chainFuse > 0) continue;
         if (dist(e.x, e.y, other.x, other.y) <= 5.6) {
           other._chainFuse = 6;
-          other._chainKiller = killer;
+          other._chainKillerId = killer?.id ?? null;
+          other._chainKillerSide = killer?.side ?? null;
           other._chainDepth = (e._chainDepth || 0) + 1;
         }
       }
@@ -997,30 +998,25 @@ export class World {
       if (this.power[side]?.low && yard && !this.sides[side].placing) {
         const head = yard.queue[0];
         if (head !== 'power' && head !== 'npower') {
-          // V66 保护玩家即将完工的建筑进度（>=70% 不强行清零，排在下一顺位）
+          // 紧急低电插队但不毁损已有建造进度：>=70% 排下一顺位，<70% 暂存进度至 _savedProg 待完工后无缝续建
           const headNeed = head ? (BUILDINGS[head]?.buildTime || 10) * TICK_RATE : Infinity;
           const keepHead = !!head && yard.progress >= headNeed * 0.7;
+          const saveAndPromote = (item) => {
+            if (head && yard.progress > 0) (yard._savedProg ||= {})[head] = Math.max(yard._savedProg?.[head] || 0, yard.progress);
+            yard.queue.unshift(item);
+            yard.progress = yard._savedProg?.[item] || 0;
+            if (yard._savedProg) delete yard._savedProg[item];
+          };
           const pIdx = yard.queue.findIndex(q => q === 'power' || q === 'npower');
           if (pIdx > 0) {
-            if (!keepHead) {
-              const [pItem] = yard.queue.splice(pIdx, 1);
-              yard.queue.unshift(pItem);
-              yard.progress = 0;
-            } else if (pIdx > 1) {
-              const [pItem] = yard.queue.splice(pIdx, 1);
-              yard.queue.splice(1, 0, pItem);
-            }
+            const [pItem] = yard.queue.splice(pIdx, 1);
+            if (!keepHead) saveAndPromote(pItem); else yard.queue.splice(1, 0, pItem);
             continue;
           }
           if ((this.credits[side] || 0) >= BUILDINGS.power.cost && yard.queue.length < 6) {
             this.credits[side] -= BUILDINGS.power.cost;
             if (this.stats[side]) this.stats[side].spent += BUILDINGS.power.cost;
-            if (keepHead) {
-              yard.queue.splice(1, 0, 'power');
-            } else {
-              yard.queue.unshift('power');
-              yard.progress = 0;
-            }
+            if (!keepHead) saveAndPromote('power'); else yard.queue.splice(1, 0, 'power');
             continue;
           }
         }
@@ -1031,25 +1027,20 @@ export class World {
         const headU = factory.queue[0];
         const headUNeed = headU ? (UNITS[headU]?.buildTime || 10) * TICK_RATE : Infinity;
         const keepHeadU = !!headU && factory.progress >= headUNeed * 0.7;
+        const promoteHarv = () => {
+          if (headU && factory.progress > 0) (factory._savedProg ||= {})[headU] = Math.max(factory._savedProg?.[headU] || 0, factory.progress);
+          factory.queue.unshift('harvester');
+          factory.progress = factory._savedProg?.harvester || 0;
+          if (factory._savedProg) delete factory._savedProg.harvester;
+        };
         const hIdx = factory.queue.indexOf('harvester');
         if (hIdx > 0) {
-          if (!keepHeadU) {
-            factory.queue.splice(hIdx, 1);
-            factory.queue.unshift('harvester');
-            factory.progress = 0;
-          } else if (hIdx > 1) {
-            factory.queue.splice(hIdx, 1);
-            factory.queue.splice(1, 0, 'harvester');
-          }
+          factory.queue.splice(hIdx, 1);
+          if (!keepHeadU) promoteHarv(); else factory.queue.splice(1, 0, 'harvester');
         } else if (hIdx < 0 && (this.credits[side] || 0) >= UNITS.harvester.cost && factory.queue.length < 6) {
           this.credits[side] -= UNITS.harvester.cost;
           if (this.stats[side]) this.stats[side].spent += UNITS.harvester.cost;
-          if (keepHeadU) {
-            factory.queue.splice(1, 0, 'harvester');
-          } else {
-            factory.queue.unshift('harvester');
-            factory.progress = 0;
-          }
+          if (!keepHeadU) promoteHarv(); else factory.queue.splice(1, 0, 'harvester');
         }
       }
     }

@@ -1026,15 +1026,17 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
     `order=${t39.order?.type} auto=${t39.autoRepair}`);
 }
 {
-  // 30.12 P2-11 塔防威胁提示：attackmove 落点附近迷雾塔防群预警
+  // 30.12 P2-11 塔防威胁提示：绝不透视未探索黑雾(fog===0)，仅对已侦察记忆中(fog===1)的敌塔群预警
   const w40 = createSkirmish(525252);
   for (const [tx, ty] of [[50, 50], [52, 50]]) w40.tiles[w40.idx(tx, ty)] = TT.GRASS;
-  w40.addBuilding('enemy', 'laser', 50, 50);
-  w40.addBuilding('enemy', 'laser', 52, 50);
+  const lt40a = w40.addBuilding('enemy', 'laser', 50, 50);
+  const lt40b = w40.addBuilding('enemy', 'laser', 52, 50);
   const atk40 = w40.addUnit('player', 'cheetah', 20.5, 60.5);
+  w40.fog[w40.idx(Math.floor(lt40a.x), Math.floor(lt40a.y))] = 1;
+  w40.fog[w40.idx(Math.floor(lt40b.x), Math.floor(lt40b.y))] = 1;
   w40.messages.length = 0;
   w40.issueCommand('player', { type: 'attackmove', ids: [atk40.id], x: 51, y: 50 });
-  check('P2-11塔防威胁提示（迷雾塔防群预警）', w40.messages.some(m => m.text.includes('防御塔')),
+  check('P2-11塔防威胁提示（已侦察迷雾塔防群预警）', w40.messages.some(m => m.text.includes('防御塔')),
     `msgs=${w40.messages.map(m => m.text.slice(0, 24)).join('|')}`);
 }
 {

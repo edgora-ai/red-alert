@@ -447,11 +447,13 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function createMatchRoom(opts = {}) {
-    const staleBefore = Date.now() - 20 * 60 * 1000;
+    const staleBefore = Date.now() - 20 * 60 * 1000, idleRunBefore = Date.now() - 30 * 60 * 1000;
     for (const r of [...matches.values()]) {
-      if (r.status === ROOM_STATUS.WAITING && (r.createdAt || 0) < staleBefore) {
-        stopLoop(r); r.status = ROOM_STATUS.DELETED; flushDirectorWaiters(r, 'ROOM_CLOSED'); matches.delete(r.id);
-      }
+      const lastAct = Math.max(r.createdAt || 0, ...r.seatMeta.map(s => s.lastActWallMs || 0));
+      const stale = (r.status === ROOM_STATUS.WAITING && (r.createdAt || 0) < staleBefore)
+        || (r.status === ROOM_STATUS.RUNNING && r.paused && (r.pausedAtMs || r.createdAt || 0) < staleBefore)
+        || (r.status === ROOM_STATUS.RUNNING && !r.showrunnerOwned && lastAct < idleRunBefore && r.tickCount === 0);
+      if (stale) { stopLoop(r); r.status = ROOM_STATUS.DELETED; flushDirectorWaiters(r, 'ROOM_CLOSED'); matches.delete(r.id); }
     }
     const activeCount = [...matches.values()].filter(r => r.status === ROOM_STATUS.WAITING || r.status === ROOM_STATUS.RUNNING).length;
     if (activeCount >= activeMatchCap) {
@@ -707,21 +709,25 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return serializeMatchSummary(room);
   }
 
-  function observe(matchId, { side = null, fullVision = false } = {}) {
+  function observe(matchId, { side = null, fullVision = false, token = null, isAdmin = true } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw Object.assign(new Error(`Match "${matchId}" not found`), { statusCode: 404 });
     const w = room.match.world;
     const targetSide = side && w.sides[side] ? side : room.seatMeta[0].side;
     const obsSeat = room.seatBySide.get(targetSide);
+    if (token) {
+      const tokSeat = room.seatMeta.find(s => s.token && s.token === token);
+      if (tokSeat && tokSeat.side !== targetSide) throw Object.assign(new Error('Seat token cannot observe opponent side'), { statusCode: 403 });
+    }
+    if (!isAdmin && obsSeat?.joined && obsSeat.token && !obsSeat.demoBot && room.status === ROOM_STATUS.RUNNING && token !== obsSeat.token) {
+      throw Object.assign(new Error('Seat token required to observe active agent seat'), { statusCode: 401 });
+    }
+    const allowFull = !!fullVision && (isAdmin || room.status === ROOM_STATUS.ENDED);
     if (obsSeat && obsSeat.controller === 'agent' && !obsSeat.demoBot && !obsSeat.lastActWallMs) obsSeat.lastActWallMs = Date.now();
-    const obs = observeWorldForSide(w, targetSide, { fullVision: !!fullVision });
+    const obs = observeWorldForSide(w, targetSide, { fullVision: allowFull });
     return {
-      matchId: room.id,
-      status: room.status,
-      paused: room.paused,
-      speed: room.speed,
-      effectiveSpeed: room.effectiveSpeed ?? room.speed,
-      stepMode: room.stepMode,
+      matchId: room.id, status: room.status, paused: room.paused,
+      speed: room.speed, effectiveSpeed: room.effectiveSpeed ?? room.speed, stepMode: room.stepMode,
       ...obs,
     };
   }
@@ -813,7 +819,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return ok;
   }
 
-  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false, rotateMap = false } = {}) {
+  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false, rotateMap = false, token = null, isAdmin = true } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw Object.assign(new Error(`Match "${matchId}" not found`), { statusCode: 404 });
     const w = room.match.world;
@@ -909,6 +915,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       return serializeMatchSummary(nextRoom);
     }
     if (action === 'resign' && side && w.sides[side]) {
+      const targetSeat = room.seatBySide.get(side);
+      if (targetSeat?.joined && targetSeat.token && !targetSeat.demoBot && ((token && token !== targetSeat.token) || (!isAdmin && token !== targetSeat.token))) {
+        throw Object.assign(new Error('Unauthorized resign: seat token required'), { statusCode: 401 });
+      }
       submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
       recordThought(room, side, '🏳 Resigned from match');
       advanceTicks(room, 1);

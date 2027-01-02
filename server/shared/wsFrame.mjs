@@ -38,6 +38,9 @@ export function attachWebSocket(
   { maxPayloadBytes = 1024 * 1024, maxWriteBufferBytes = 4 * 1024 * 1024 } = {},
 ) {
   let buf = Buffer.alloc(0);
+  let pendingChunks = [];
+  let pendingBytes = 0;
+  let needBytes = 2;
   let fragChunks = null;
   let fragBytes = 0;
   let closing = false;
@@ -48,6 +51,9 @@ export function attachWebSocket(
     cleanedUp = true;
     closing = true;
     buf = Buffer.alloc(0);
+    pendingChunks = [];
+    pendingBytes = 0;
+    needBytes = 2;
     fragChunks = null;
     fragBytes = 0;
     onClose?.();
@@ -91,6 +97,9 @@ export function attachWebSocket(
       }
       closing = true;
       buf = Buffer.alloc(0);
+      pendingChunks = [];
+      pendingBytes = 0;
+      needBytes = 2;
       fragChunks = null;
       fragBytes = 0;
       if (!forceDestroy && !socket.destroyed) {
@@ -106,11 +115,19 @@ export function attachWebSocket(
 
   socket.on('data', chunk => {
     if (closing || cleanedUp) return;
-    if (buf.length + chunk.length > maxPayloadBytes + 14) {
+    if (buf.length + pendingBytes + chunk.length > maxPayloadBytes + 14) {
       api.close({ forceDestroy: true });
       return;
     }
-    buf = Buffer.concat([buf, chunk]);
+    pendingChunks.push(chunk);
+    pendingBytes += chunk.length;
+    if (buf.length + pendingBytes < needBytes) return;
+    buf = buf.length
+      ? Buffer.concat([buf, ...pendingChunks], buf.length + pendingBytes)
+      : (pendingChunks.length === 1 ? pendingChunks[0] : Buffer.concat(pendingChunks, pendingBytes));
+    pendingChunks = [];
+    pendingBytes = 0;
+    needBytes = 2;
     while (buf.length >= 2) {
       const b0 = buf[0];
       const b1 = buf[1];
@@ -120,11 +137,11 @@ export function attachWebSocket(
       let payloadLen = b1 & 0x7f;
       let offset = 2;
       if (payloadLen === 126) {
-        if (buf.length < 4) return;
+        if (buf.length < 4) { needBytes = 4; return; }
         payloadLen = buf.readUInt16BE(2);
         offset = 4;
       } else if (payloadLen === 127) {
-        if (buf.length < 10) return;
+        if (buf.length < 10) { needBytes = 10; return; }
         payloadLen = Number(buf.readBigUInt64BE(2));
         offset = 10;
       }
@@ -133,6 +150,7 @@ export function attachWebSocket(
         return;
       }
       const maskLen = masked ? 4 : 0;
+      if (buf.length < offset + maskLen + payloadLen) { needBytes = offset + maskLen + payloadLen; return; }
       if (buf.length < offset + maskLen + payloadLen) return;
 
       const mask = masked ? buf.subarray(offset, offset + 4) : null;

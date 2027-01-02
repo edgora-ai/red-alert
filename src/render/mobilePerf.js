@@ -4,6 +4,14 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 
+export function syncToneMapping(ren) {
+  if (!ren?.renderer) return;
+  const q = ren.quality || {};
+  const postfxOn = !!(q.postfx && (ren.postfx ? ren.postfx.enabled : true) && (!ren._mobileOptimized || (ren.dynLevel || 0) === 0));
+  ren.renderer.toneMapping = postfxOn ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  ren.renderer.toneMappingExposure = postfxOn ? 1.0 : 1.08;
+}
+
 export function applyMobileRenderProfile(ren) {
   if (!ren?.renderer) return;
   const q = ren.quality || {};
@@ -23,6 +31,10 @@ export function applyMobileRenderProfile(ren) {
   ren._skipGovernorFrames = 6;
   ren.fpsAcc = 0;
   ren.fpsN = 0;
+  syncToneMapping(ren);
+  const fastTerr = (ren.lowfx || (ren._mobileOptimized && ren.qualityTier !== 'high')) ? 1.0 : 0.0;
+  const uFast = ren.terrain?.material?.userData?.uFastTerrain || ren.terrainMat?.userData?.uFastTerrain;
+  if (uFast) uFast.value = fastTerr;
   if (ren.skyBirds?.length) {
     for (const b of ren.skyBirds) if (b?.g) b.g.visible = !ren.lowfx;
   }
@@ -112,6 +124,9 @@ function applyDynLevel(ren, nextLevel, isMobile) {
     if (q.postfx && ren.postfx?.setQuality) {
       ren.postfx.setQuality(nextLevel === 0, 0);
     }
+    syncToneMapping(ren);
+    const uFast = ren.terrain?.material?.userData?.uFastTerrain || ren.terrainMat?.userData?.uFastTerrain;
+    if (uFast) uFast.value = (nextLevel >= 1 || ren.lowfx || ren.qualityTier !== 'high') ? 1.0 : 0.0;
     const baseSkip = ren._baseShadowSkip || 2;
     ren._shadowSkipFrames = nextLevel === 0 ? baseSkip : nextLevel === 1 ? Math.max(baseSkip, 3) : nextLevel === 2 ? 4 : 6;
     if (ren.renderer?.shadowMap) {

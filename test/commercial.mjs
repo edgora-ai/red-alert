@@ -93,12 +93,13 @@ test('PR16 新手 90 秒四步互动引导状态机自动推进并颁发特训�
   coach.update();
   assert.equal(coach.index, 3, '释放支援技能后应自动进入第 4 步');
 
-  // Step 4: 达成击杀 → 特训完成，发放 +$300 奖金并持久化完成标记
+  // Step 4: 激活战术狂热（满格按 T 爆发）→ 特训完成，发放 +$300 奖金并持久化完成标记
   const credBefore = w.credits.player;
-  w.stats.player.kills++;
+  w.rewards.surge = 100;
+  w.issueCommand('player', { type: 'surge' });
   coach.update();
   assert.equal(coach.active, false);
-  assert.equal(w.credits.player, credBefore + 300);
+  assert.ok(w.credits.player >= credBefore + 300, '特训完成应发放启动经费（含狂热补给）');
   assert.equal(isOnboardingDone(store), true);
 });
 

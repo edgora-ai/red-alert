@@ -2,10 +2,12 @@ package com.futurewar.redalert
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.hardware.display.DisplayManager
@@ -33,6 +35,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.core.view.ViewCompat
@@ -52,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var lastBackPressMs = 0L
     private var lastDisplayRotation = -1
     private var displayListener: DisplayManager.DisplayListener? = null
+    private var noisyReceiver: BroadcastReceiver? = null
     private var lastLoadedDeepLinkQuery = ""
     private var audioFocusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -100,9 +104,10 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
             val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val gestures = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
             val density = resources.displayMetrics.density.coerceAtLeast(1f)
             safeTopDp = (cut.top / density).roundToInt()
-            safeBottomDp = (cut.bottom / density).roundToInt()
+            safeBottomDp = (maxOf(cut.bottom, gestures.bottom) / density).roundToInt()
             safeLeftDp = (cut.left / density).roundToInt()
             safeRightDp = (cut.right / density).roundToInt()
             pushSafeInsetsToJs()
@@ -147,7 +152,7 @@ class MainActivity : AppCompatActivity() {
             allowContentAccess = false
             builtInZoomControls = false
             displayZoomControls = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = "$userAgentString FutureWarAndroid/${appVersionName()}"
         }
 
@@ -321,6 +326,24 @@ class MainActivity : AppCompatActivity() {
             dm.registerDisplayListener(listener, mainHandler)
             displayListener = listener
         }
+        if (noisyReceiver == null) {
+            val rx = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !webViewDestroyed) {
+                        evalJsSafely("try{window.__onAndroidAudioFocus&&window.__onAndroidAudioFocus('loss');}catch(e){}")
+                    }
+                }
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    rx,
+                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                noisyReceiver = rx
+            }
+        }
     }
 
     private fun requestGameAudioFocus(): Boolean {
@@ -363,7 +386,7 @@ class MainActivity : AppCompatActivity() {
         if (!webViewDestroyed && ::webView.isInitialized) {
             var pausedWeb = false
             val pauseWebNow = Runnable {
-                if (!pausedWeb && !webViewDestroyed && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                if (!pausedWeb && !webViewDestroyed && !isInMultiWindowMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     pausedWeb = true
                     runCatching { webView.onPause() }
                 }
@@ -388,7 +411,9 @@ class MainActivity : AppCompatActivity() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         displayListener?.let { dm?.unregisterDisplayListener(it) }
         displayListener = null
-        if (!webViewDestroyed) runCatching { webView.pauseTimers() }
+        noisyReceiver?.let { runCatching { unregisterReceiver(it) } }
+        noisyReceiver = null
+        if (!webViewDestroyed && !isInMultiWindowMode) runCatching { webView.pauseTimers() }
         super.onStop()
     }
 

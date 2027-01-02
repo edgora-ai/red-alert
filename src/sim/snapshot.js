@@ -17,7 +17,7 @@ function resolveModeKey(mode) {
 }
 
 function clonePlain(v) {
-  return JSON.parse(JSON.stringify(v));
+  return JSON.parse(JSON.stringify(v, (k, val) => (k === '_stunAttacker' || k === '_chainKiller') ? undefined : val));
 }
 
 export function serializeMatch(match, camera = null, uiState = null) {
@@ -261,6 +261,12 @@ export function serializeMatch(match, camera = null, uiState = null) {
     _rivalAnnounced: !!w._rivalAnnounced,
     _rivalIntroSent: !!w._rivalIntroSent,
     _onboardBonusClaimed: !!w._onboardBonusClaimed,
+    lastStandUsed: w.lastStandUsed ? clonePlain(w.lastStandUsed) : null,
+    activeObjective: w.activeObjective ? clonePlain(w.activeObjective) : null,
+    nextObjectiveAt: Number.isFinite(w.nextObjectiveAt) ? w.nextObjectiveAt : null,
+    _nextObjectiveId: w._nextObjectiveId || 1,
+    _objectiveIdx: w._objectiveIdx || 0,
+    _endgameSwept: !!w._endgameSwept,
     bridges: w.bridges ? clonePlain(w.bridges) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
@@ -460,6 +466,12 @@ export function deserializeMatch(snap) {
   w._rivalAnnounced = !!snap._rivalAnnounced;
   w._rivalIntroSent = !!snap._rivalIntroSent;
   w._onboardBonusClaimed = !!snap._onboardBonusClaimed;
+  if (snap.lastStandUsed) w.lastStandUsed = clonePlain(snap.lastStandUsed);
+  w.activeObjective = snap.activeObjective ? clonePlain(snap.activeObjective) : null;
+  if (Number.isFinite(snap.nextObjectiveAt)) w.nextObjectiveAt = snap.nextObjectiveAt;
+  if (typeof snap._nextObjectiveId === 'number') w._nextObjectiveId = snap._nextObjectiveId;
+  if (typeof snap._objectiveIdx === 'number') w._objectiveIdx = snap._objectiveIdx;
+  w._endgameSwept = !!snap._endgameSwept;
   if (snap.bridges) {
     w.bridges = clonePlain(snap.bridges);
     for (const br of w.bridges) {

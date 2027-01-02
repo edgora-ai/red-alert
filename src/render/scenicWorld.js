@@ -112,6 +112,8 @@ function makeWaterfallMaterial(fogUniforms) {
         float live = smoothstep(0.56, 0.90, vis);
         col = mix(vec3(0.009, 0.017, 0.030), col * mix(vec3(0.72, 0.84, 1.02), vec3(1.0), live), mix(0.06, mix(0.46, 1.0, live), explored));
         gl_FragColor = vec4(col, alpha * smoothstep(0.04, 0.22, vis));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   // V71: 构造后再共享 uFogMap 引用，避免 ShaderMaterial/UniformsUtils.clone 复制 Texture 导致 WebGLTextures usedTimes>1 永不释放
@@ -163,6 +165,8 @@ function makePlungePoolMaterial(fogUniforms) {
         float live = smoothstep(0.56, 0.90, vis);
         col = mix(vec3(0.009, 0.017, 0.030), col, mix(0.08, mix(0.48, 1.0, live), explored));
         gl_FragColor = vec4(col, alpha * smoothstep(0.05, 0.25, vis));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   mat.uniforms.uFogMap = fogUniforms.uFogMap;
@@ -209,6 +213,8 @@ function makeSunbeamMaterial(fogUniforms) {
         float a = hFade * vFade * shafts * uOpacity * vis;
         if (a < 0.003) discard;
         gl_FragColor = vec4(uColor, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   mat.uniforms.uFogMap = fogUniforms.uFogMap;
@@ -689,10 +695,14 @@ export class ScenicWorld {
     this.rainLines.visible = this.weather === 'rain';
     this.group.add(this.rainLines);
 
-    // 雷雨天顶闪电光源 + 3D 立体分叉雷电组（白热电芯 + 蔚蓝等离子光鞘）
-    this.lightningLight = new THREE.DirectionalLight(0xbce4ff, 0);
-    this.lightningLight.position.set(12, 36, -12);
-    this.group.add(this.lightningLight);
+    // 雷雨天顶闪电光源（仅雨天启用，移动端默认不常驻第 4 盏 DirectionalLight 节省片元光照循环）
+    if (!this.r?._mobileOptimized) {
+      this.lightningLight = new THREE.DirectionalLight(0xbce4ff, 0);
+      this.lightningLight.position.set(12, 36, -12);
+      this.group.add(this.lightningLight);
+    } else {
+      this.lightningLight = { intensity: 0, position: new THREE.Vector3(12, 36, -12) };
+    }
     this.lightningBolt = new THREE.Group();
     this.lightningBolt.visible = false;
     this.group.add(this.lightningBolt);

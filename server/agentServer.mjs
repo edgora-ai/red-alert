@@ -21,7 +21,8 @@ import { createBiliLiveConnector } from './live/biliLiveConnector.mjs';
 import { createPersistentAnchorMemoryStore } from './anchor/anchorMemoryStore.mjs';
 import { createBuiltinAnchorAgent } from './anchor/anchorAgent.mjs';
 import { getLanAddresses, attachWebSocket, writeWebSocketHandshake, readJsonBody, sendJson } from './shared/wsFrame.mjs';
-import { isLoopbackAddress, isAllowedCorsOrigin, buildCorsHeaders, isRequestWriteAuthorized } from './shared/httpSecurity.mjs';
+import { isPlayerAllowedCommand } from '../src/sim/agentProtocol.js';
+import { isLoopbackAddress, isAllowedCorsOrigin, buildCorsHeaders, isRequestWriteAuthorized, extractAuthToken } from './shared/httpSecurity.mjs';
 import { ROOM_STATUS } from './shared/states.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -100,12 +101,14 @@ export function createAgentArenaServer({
     return b.count <= limit;
   }
 
+  const requireToken = process.env.ARENA_REQUIRE_TOKEN === '1';
+
   function isBridgeAuthorized(req) {
-    return isRequestWriteAuthorized(req, { bridgeToken, admin: true });
+    return isRequestWriteAuthorized(req, { bridgeToken, admin: true, requireToken });
   }
 
   function isPlayWriteAuthorized(req) {
-    return isRequestWriteAuthorized(req, { bridgeToken, admin: false });
+    return isRequestWriteAuthorized(req, { bridgeToken, admin: false, requireToken });
   }
 
   const manager = createArenaManager({
@@ -268,19 +271,20 @@ export function createAgentArenaServer({
         if (!checkRateLimit(req, 120, 10000, 'mcp')) return replyJson(req, res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'MCP rate limit exceeded' } });
         try {
           const body = await readJsonBody(req);
+          const mcpCtx = { isAdmin: isBridgeAuthorized(req) || isPlayWriteAuthorized(req) };
           if (Array.isArray(body)) {
             if (!body.length) {
               return replyJson(req, res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: empty batch' } });
             }
             const out = [];
             for (const item of body.slice(0, 32)) {
-              const reply = await handleMcpJsonRpc(manager, item);
+              const reply = await handleMcpJsonRpc(manager, item, mcpCtx);
               if (reply !== null) out.push(reply);
             }
             if (!out.length) { res.writeHead(202, buildCorsHeaders(req)); res.end(); return; }
             return replyJson(req, res, 200, out);
           }
-          const reply = await handleMcpJsonRpc(manager, body);
+          const reply = await handleMcpJsonRpc(manager, body, mcpCtx);
           if (reply === null) {
             res.writeHead(202, buildCorsHeaders(req));
             res.end();
@@ -523,15 +527,17 @@ export function createAgentArenaServer({
             if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match control' });
             if (!checkRateLimit(req, 60, 10000, 'match_control')) return replyJson(req, res, 429, { ok: false, error: 'Match control rate limit exceeded' });
             const body = await readJsonBody(req);
-            return replyJson(req, res, 200, manager.controlMatch(matchId, body));
+            return replyJson(req, res, 200, manager.controlMatch(matchId, { ...body, isAdmin: !body.token && isPlayWriteAuthorized(req) }));
           }
 
           if (sub === 'observe' && req.method === 'GET') {
             const side = url.searchParams.get('side');
             const reqFull = url.searchParams.get('fullVision') === '1' || url.searchParams.get('fullVision') === 'true';
+            const seatTok = url.searchParams.get('token') || extractAuthToken(req, url) || null;
+            const isAdmin = !seatTok && isPlayWriteAuthorized(req);
             const room = manager.getMatchRoom(matchId);
-            const allowFull = reqFull && (isPlayWriteAuthorized(req) || room?.status === ROOM_STATUS.ENDED);
-            return replyJson(req, res, 200, manager.observe(matchId, { side, fullVision: allowFull }));
+            const allowFull = reqFull && (isAdmin || room?.status === ROOM_STATUS.ENDED);
+            return replyJson(req, res, 200, manager.observe(matchId, { side, fullVision: allowFull, token: seatTok, isAdmin }));
           }
 
           if ((sub === 'act' || sub === 'actions') && req.method === 'POST') {
@@ -587,7 +593,8 @@ export function createAgentArenaServer({
             if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized audience event' });
             if (!checkRateLimit(req, 60, 10000, 'audience')) return replyJson(req, res, 429, { ok: false, error: 'Audience rate limit exceeded' });
             const body = await readJsonBody(req);
-            return replyJson(req, res, 200, manager.sendAudienceEvent(matchId, body));
+            const sanitized = isBridgeAuthorized(req) ? body : { ...body, bypassViewerCooldown: false, giftValue: Math.min(5, Math.max(0, Number(body?.giftValue) || 1)) };
+            return replyJson(req, res, 200, manager.sendAudienceEvent(matchId, sanitized));
           }
 
           if (sub === 'anchor' && req.method === 'GET') {
@@ -750,15 +757,15 @@ export function createAgentArenaServer({
             return;
           }
           if (msg.type === 'arena_cmd' && client.matchId && msg.cmd) {
-            const SERVER_ONLY_CMDS = new Set(['audienceDrop', 'audienceMutator', 'audienceSupport', 'suddenDeath']);
-            if (SERVER_ONLY_CMDS.has(msg.cmd.type)) {
-              client.ws.sendJson({ type: 'arena_error', message: `Command "${msg.cmd.type}" is server-managed` });
-              return;
-            }
+            if (!allowWsWrite()) return;
             const room = manager.getMatchRoom(client.matchId);
             const seat = room && client.claimedHumanSide ? room.seatBySide.get(client.claimedHumanSide) : null;
             if (!seat || seat.controller !== 'human') {
               client.ws.sendJson({ type: 'arena_error', message: 'Human seat claim required for arena_cmd' });
+              return;
+            }
+            if (!isPlayerAllowedCommand(msg.cmd.type)) {
+              client.ws.sendJson({ type: 'arena_error', message: `Command "${msg.cmd.type}" is not allowed` });
               return;
             }
             manager.submitRawCommand(client.matchId, seat.side, msg.cmd);
@@ -776,7 +783,9 @@ export function createAgentArenaServer({
           if (msg.type === 'audience_event' && client.matchId) {
             if (!allowWsWrite()) return;
             try {
-              const res = manager.sendAudienceEvent(client.matchId, msg.payload || msg);
+              const rawPayload = msg.payload || msg;
+              const safePayload = { ...rawPayload, bypassViewerCooldown: false, giftValue: Math.min(5, Math.max(0, Number(rawPayload?.giftValue) || 1)) };
+              const res = manager.sendAudienceEvent(client.matchId, safePayload);
               client.ws.sendJson({ type: 'audience_ack', ...res });
             } catch (err) {
               client.ws.sendJson({ type: 'arena_error', message: err.message });

@@ -161,25 +161,24 @@ test('PR13 真 3D 相机偏航立体声像修正 + 生态混响强度随地貌�
   sound.unlock(ctx);
 
   // yaw = 0 时，+X 在屏幕右侧
-  sound.spatial(62, 48, { x: 48, y: 48, yaw: 0 });
-  const panRight = ctx.log.panners.at(-1).pan.value;
+  const rightNode = sound.spatial(62, 48, { x: 48, y: 48, yaw: 0 });
+  const panRight = rightNode._panValue ?? ctx.log.panners.at(-1).pan.value;
   assert.ok(panRight > 0.4, `yaw=0 时 +X 应偏右声道，实际 ${panRight}`);
 
   // yaw = π 时，同一世界点应翻转到左声道
-  sound.spatial(62, 48, { x: 48, y: 48, yaw: Math.PI });
-  const panLeft = ctx.log.panners.at(-1).pan.value;
+  const leftNode = sound.spatial(62, 48, { x: 48, y: 48, yaw: Math.PI });
+  const panLeft = leftNode._panValue ?? ctx.log.panners.at(-1).pan.value;
   assert.ok(panLeft < -0.4, `yaw=π 时 +X 应翻转到左声道，实际 ${panLeft}`);
 
-  // 火山峡谷 maze 的混响发送应高于开阔草原 plains
+  // 火山峡谷 maze 的混响发送应高于开阔草原 plains（且零节点泄漏复用固定池）
   sound.sceneState.mapType = 'maze';
-  const g0 = ctx.log.gains.length;
-  sound.spatial(56, 48, { x: 48, y: 48, yaw: 0 });
-  const mazeSend = ctx.log.gains[ctx.log.gains.length - 1].gain.value;
+  const mazeNode = sound.spatial(56, 48, { x: 48, y: 48, yaw: 0 });
+  const mazeSend = mazeNode._reverbSendValue ?? ctx.log.gains.at(-1).gain.value;
 
   sound.sceneState.mapType = 'plains';
-  sound.spatial(56, 48, { x: 48, y: 48, yaw: 0 });
-  const plainsSend = ctx.log.gains[ctx.log.gains.length - 1].gain.value;
-  assert.ok(mazeSend > plainsSend * 1.8 && ctx.log.gains.length > g0, '峡谷混响发送应显著深于开阔平原');
+  const plainsNode = sound.spatial(56, 48, { x: 48, y: 48, yaw: 0 });
+  const plainsSend = plainsNode._reverbSendValue ?? ctx.log.gains.at(-1).gain.value;
+  assert.ok(mazeSend > plainsSend * 1.8 && mazeNode === plainsNode, '峡谷混响发送应显著深于开阔平原并零分配复用空间池');
 });
 
 test('PR13 场景动态声景（雨幕/暴雪/瀑布近场水声/闪电滚雷/昼夜生态微音）', () => {
