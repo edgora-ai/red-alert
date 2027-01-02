@@ -154,6 +154,12 @@ const PREP_FIRST_TICKS = 15 * TICK_RATE;
 const PREP_BETWEEN_TICKS = 14 * TICK_RATE;
 const EARLY_CALL_BONUS = 250;
 
+export const SURVIVAL_DIFF_CONFIG = Object.freeze({
+  easy:   Object.freeze({ hpMul: 0.80, dmgMul: 0.82, prepDeltaTicks: 4 * TICK_RATE,  startCredits: 7000, scoreMul: 0.85 }),
+  normal: Object.freeze({ hpMul: 1.00, dmgMul: 1.00, prepDeltaTicks: 0,              startCredits: 6000, scoreMul: 1.00 }),
+  hard:   Object.freeze({ hpMul: 1.22, dmgMul: 1.18, prepDeltaTicks: -3 * TICK_RATE, startCredits: 6000, scoreMul: 1.25 }),
+});
+
 // V227: 无尽生存波次阵容确定性纯构造器与下波威胁情报汇总器（供 SurvivalDirector 与准备期 HUD 共享单一真相源）
 export function buildSurvivalWaveRoster(waveNo) {
   const n = Math.max(1, waveNo | 0);
@@ -508,6 +514,11 @@ export function applySurvivalPerk(world, side, perkId) {
 export class SurvivalDirector {
   constructor(world) {
     this.world = world;
+    const rawDiff = world.dailyChallenge
+      ? 'normal'
+      : (world.seats?.find(s => s.side === 'enemy')?.difficulty || 'normal');
+    this.difficulty = Object.hasOwn(SURVIVAL_DIFF_CONFIG, rawDiff) ? rawDiff : 'normal';
+    this.diffCfg = SURVIVAL_DIFF_CONFIG[this.difficulty];
     this.wave = 0;
     this.wavesCleared = 0;
     this.phase = 'prep'; // 'prep' | 'active'
@@ -546,7 +557,7 @@ export class SurvivalDirector {
     for (const [t, dx, dy] of [[mbt, 6, -5], [mbt, 8, -3], ['rifle', 7, -6], ['rifle', 5, -7], ['rocket', 9, -5]]) {
       addUnitNear(w, 'player', t, px + dx, py + dy);
     }
-    w.credits.player = Math.max(w.credits.player, 6000);
+    w.credits.player = Math.max(w.credits.player, this.diffCfg.startCredits);
     this.syncState();
     if (!w.dailyChallenge) {
       w.events.push({
@@ -561,10 +572,11 @@ export class SurvivalDirector {
   syncState() {
     const w = this.world;
     const hostiles = w.unitsOf('enemy').length;
-    const scoreMul = w.dailyChallenge?.scoreMul || 1;
+    const scoreMul = (w.dailyChallenge?.scoreMul || 1) * this.diffCfg.scoreMul;
     const rawScore = this.wavesCleared * 1000 + (w.stats.player?.kills || 0) * 35 + Math.floor((w.stats.player?.killsValue || 0) / 10);
     const perks = this.world.survivalState?.perks || this.perks;
     w.survivalState = {
+      difficulty: this.difficulty,
       wave: this.wave,
       wavesCleared: this.wavesCleared,
       phase: this.phase,
@@ -649,8 +661,8 @@ export class SurvivalDirector {
       { x: w.w - 8, y: w.h - 24 },
     ];
     const flankCount = waveNo >= 5 ? 3 : waveNo >= 2 ? 2 : 1;
-    let hpMul = 1 + Math.max(0, waveNo - 3) * 0.14;
-    let dmgMul = 1 + Math.max(0, waveNo - 5) * 0.08;
+    let hpMul = (1 + Math.max(0, waveNo - 3) * 0.14) * this.diffCfg.hpMul;
+    let dmgMul = (1 + Math.max(0, waveNo - 5) * 0.08) * this.diffCfg.dmgMul;
     if (hasDailyMutator(w, 'rich_ore')) hpMul *= 1.2;
     if (hasDailyMutator(w, 'glass_cannon')) { hpMul *= 0.8; dmgMul *= 1.35; }
     const eliteDaily = hasDailyMutator(w, 'elite_foes');
@@ -813,7 +825,8 @@ export class SurvivalDirector {
     if (enemies.length === 0) {
       this.wavesCleared = this.wave;
       this.phase = 'prep';
-      const breather = hasDailyMutator(w, 'blitz_horde') ? Math.round(PREP_BETWEEN_TICKS * 0.75) : PREP_BETWEEN_TICKS;
+      const baseBreather = Math.max(6 * TICK_RATE, PREP_BETWEEN_TICKS + this.diffCfg.prepDeltaTicks);
+      const breather = hasDailyMutator(w, 'blitz_horde') ? Math.round(baseBreather * 0.75) : baseBreather;
       this.nextWaveTick = w.tickCount + breather;
       const bountyMul = hasDailyMutator(w, 'blitz_horde') ? 1.3 : 1;
       const orbitalDividend = (w.survivalMods?.orbitalSet >= 2) ? 600 : 0;

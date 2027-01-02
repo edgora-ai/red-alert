@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep as pathSep } from 'node:path';
+import { minifyJs, minifyCss } from './minify.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -118,6 +119,32 @@ export function buildDist({ root = ROOT, dist = null, game = 'red-alert', quiet 
     copyRedAlertOrRiftBundle(root, outDist, profile);
   }
 
+  // 零依赖安全压缩：去除 dist 内源码与样式注释/缩进/空行（跳过 vendor/*.min.js 与 sw.js），显著释放 8 MB 体积余量
+  let minifiedSavedBytes = 0;
+  for (const full of walkFiles(outDist)) {
+    const rel = relative(outDist, full).replace(/\\/g, '/');
+    if (rel === 'sw.js' || rel.startsWith('vendor/') || rel.endsWith('.min.js')) continue;
+    if (rel.endsWith('.js') || rel.endsWith('.mjs')) {
+      const orig = readFileSync(full, 'utf8');
+      const min = minifyJs(orig);
+      const origB = Buffer.byteLength(orig, 'utf8');
+      const minB = Buffer.byteLength(min, 'utf8');
+      if (minB < origB) {
+        writeFileSync(full, min, 'utf8');
+        minifiedSavedBytes += (origB - minB);
+      }
+    } else if (rel.endsWith('.css')) {
+      const orig = readFileSync(full, 'utf8');
+      const min = minifyCss(orig);
+      const origB = Buffer.byteLength(orig, 'utf8');
+      const minB = Buffer.byteLength(min, 'utf8');
+      if (minB < origB) {
+        writeFileSync(full, min, 'utf8');
+        minifiedSavedBytes += (origB - minB);
+      }
+    }
+  }
+
   // 计算确定性内容哈希并向 Service Worker 注入完整离线预缓存清单（覆盖全部 JS/CSS/语音/音效/贴图）
   const files = walkFiles(outDist);
   const hash = createHash('sha256');
@@ -217,6 +244,7 @@ export function buildDist({ root = ROOT, dist = null, game = 'red-alert', quiet 
     buildHash,
     fileCount: files.length,
     totalBytes,
+    minifiedSavedBytes,
     coreBudgetBytes: budgetBytes,
     outDir: relative(root, outDist) || profile.defaultDist,
     breakdown: byDir,
@@ -226,7 +254,7 @@ export function buildDist({ root = ROOT, dist = null, game = 'red-alert', quiet 
   if (!quiet) {
     const mb = bytes => `${(bytes / 1024 / 1024).toFixed(2)} MB`;
     const kb = bytes => `${(bytes / 1024).toFixed(1)} KB`;
-    console.log(`✔ Built ${info.outDir}/ [${gameId}] (${info.fileCount} files, ${mb(totalBytes)} / ${mb(budgetBytes)}, hash=${buildHash})`);
+    console.log(`✔ Built ${info.outDir}/ [${gameId}] (${info.fileCount} files, ${mb(totalBytes)} / ${mb(budgetBytes)}, saved ${kb(minifiedSavedBytes)}, hash=${buildHash})`);
     for (const [k, v] of Object.entries(byDir).sort((a, b) => b[1] - a[1])) {
       console.log(`  - ${k.padEnd(10)} ${v >= 1024 * 1024 ? mb(v) : kb(v)}`);
     }

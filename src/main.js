@@ -419,7 +419,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
   let seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
   if (mode.survival) {
-    seats = presetSeats(2, false, 'normal', false);
+    seats = presetSeats(2, false, dailyChallenge ? 'normal' : diffSel, false);
     const chosenFaction = dailyChallenge ? dailyChallenge.faction : humanSeat?.faction;
     if (chosenFaction === 'enemy') { seats[0].faction = 'enemy'; seats[1].faction = 'player'; }
   }

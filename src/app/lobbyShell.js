@@ -347,10 +347,13 @@ export function createLobbyShell(app) {
       : describeMode(mode, difficulty, Number(pace.dataset.grace));
     const activeMuts = [...document.querySelectorAll('.mut-btn.active[data-mut]')].map(b => b.dataset.mut);
     const mutSuffix = (!activeMission && activeMuts.length) ? ` · ${formatMutatorIcons(activeMuts)}` : '';
+    const diffLabel = getLang() === 'en'
+      ? ({ easy: 'Easy', normal: 'Normal', hard: 'Hard' }[difficulty] || 'Normal')
+      : ({ easy: '简单', normal: '标准', hard: '困难' }[difficulty] || '标准');
     document.getElementById('rulesValue').textContent = activeMission
       ? `$${activeMission.fund.toLocaleString()} / ${getLang() === 'en' ? 'Campaign' : '战役剧本'}`
       : mode.survival
-      ? `${money} / ${getLang() === 'en' ? 'Endless Waves' : '无尽波次'}${mutSuffix}`
+      ? `${money} / ${getLang() === 'en' ? `Endless Waves · ${diffLabel}` : `无尽波次 · ${diffLabel}`}${mutSuffix}`
       : `${money} / ${getLang() === 'en' ? pace.textContent : `首波${pace.textContent}`}${minutes ? ` / ${minutes}${getLang() === 'en' ? 'm' : ' 分钟'}` : ''}${mutSuffix}`;
   }
 
