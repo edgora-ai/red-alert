@@ -283,7 +283,11 @@ function enginePlume(faction = 'player') {
   return plume;
 }
 
-function disposeHangarModel(group) {
+const HANGAR_TEX_SLOTS = [
+  'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap',
+];
+
+export function disposeHangarModel(group) {
   if (!group) return;
   const mats = new Set(), geos = new Set(), maps = new Set();
   group.traverse(m => {
@@ -292,7 +296,10 @@ function disposeHangarModel(group) {
     const list = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
     for (const mat of list) {
       if (!mat) continue;
-      if (mat.map && !isHeroSharedTexture(mat.map) && !mat.map.userData?.shared) maps.add(mat.map);
+      for (const slot of HANGAR_TEX_SLOTS) {
+        const tex = mat[slot];
+        if (tex && !isHeroSharedTexture(tex) && !tex.userData?.shared) maps.add(tex);
+      }
       if (!mat.userData?.shared) mats.add(mat);
     }
   });

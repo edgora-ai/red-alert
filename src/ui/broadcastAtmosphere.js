@@ -117,6 +117,9 @@ export function createBroadcastAtmosphere({
         g.gain.linearRampToValueAtTime(0.055 * mul, t + idx * 0.065 + 0.014);
         g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.065 + 0.28);
         osc.connect(g).connect(dest);
+        osc.onended = () => {
+          try { osc.disconnect(); g.disconnect(); } catch { /* ignore */ }
+        };
         osc.start(t + idx * 0.065);
         osc.stop(t + idx * 0.065 + 0.30);
       }
@@ -233,6 +236,9 @@ export function createBroadcastAtmosphere({
       subGain.gain.linearRampToValueAtTime(0.24 * vol, t + 0.018);
       subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
       sub.connect(subGain).connect(dest);
+      sub.onended = () => {
+        try { sub.disconnect(); subGain.disconnect(); } catch { /* ignore */ }
+      };
       sub.start(t);
       sub.stop(t + 0.56);
 
@@ -248,11 +254,18 @@ export function createBroadcastAtmosphere({
         cg.gain.linearRampToValueAtTime(0.095 * vol, t + 0.025);
         cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.68);
         lpf.connect(cg).connect(dest);
+        let remaining = freqs.length;
         for (const f of freqs) {
           const osc = ctx.createOscillator();
           osc.type = 'sawtooth';
           osc.frequency.setValueAtTime(f, t);
           osc.connect(lpf);
+          osc.onended = () => {
+            try { osc.disconnect(); } catch { /* ignore */ }
+            if (--remaining <= 0) {
+              try { lpf.disconnect(); cg.disconnect(); } catch { /* ignore */ }
+            }
+          };
           osc.start(t);
           osc.stop(t + 0.72);
         }
@@ -269,6 +282,9 @@ export function createBroadcastAtmosphere({
           og.gain.linearRampToValueAtTime(0.13 * vol, pt + 0.02);
           og.gain.exponentialRampToValueAtTime(0.0001, pt + 0.16);
           osc.connect(og).connect(dest);
+          osc.onended = () => {
+            try { osc.disconnect(); og.disconnect(); } catch { /* ignore */ }
+          };
           osc.start(pt);
           osc.stop(pt + 0.18);
         }

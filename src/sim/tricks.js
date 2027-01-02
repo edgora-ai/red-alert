@@ -11,6 +11,7 @@ import { BUILDINGS, TICK_RATE, UNITS, VET } from '../config.js';
 import { clamp, dist } from './util.js';
 import { addSurge } from './rewards.js';
 import { unloadTransport, isNearLandShore } from './garrison.js';
+import { isStealthDetectedBySide } from './visibility.js';
 import { recordChronicle, recordUnitMemory } from './chronicle.js';
 import { isHeroUltUnit } from '../data/entityTraits.js';
 
@@ -48,8 +49,10 @@ export function isHijackableChassis(world, side, target) {
 }
 
 export function cmdHijack(world, side, ids = [], targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const target = world.entities.get(targetId);
   if (!isHijackableChassis(world, side, target)) return false;
+  if (UNITS[target.type]?.stealth && !isStealthDetectedBySide(world, target, side)) return false;
   let issued = false;
   for (const id of ids) {
     const u = world.entities.get(id);
