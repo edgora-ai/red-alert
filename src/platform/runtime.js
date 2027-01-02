@@ -246,6 +246,12 @@ export function createSettingsStore({ key, defaults, sanitize = null }) {
   };
 }
 
+export function nativeDeepLinkBase(cartridgeId = (typeof window !== 'undefined' ? window.__CARTRIDGE_ID__ : null)) {
+  if (cartridgeId === 'star-rift') return 'starrift://play';
+  if (cartridgeId === 'dune-rts') return 'dunerts://play';
+  return 'futurewar://play';
+}
+
 export function isFullscreen(doc = typeof document !== 'undefined' ? document : null) {
   return Boolean(doc?.fullscreenElement || doc?.webkitFullscreenElement);
 }

@@ -4,7 +4,7 @@ import { LanClient, defaultLanWsUrl } from '../net/lanClient.js';
 import { P2pClient } from '../net/p2pClient.js';
 import { isPlayerAllowedCommand } from '../sim/commandHandlers.js';
 import { createStorageAdapter } from '../platform/storage.js';
-import { copyToClipboard, shareNative } from '../platform/runtime.js';
+import { copyToClipboard, shareNative, nativeDeepLinkBase } from '../platform/runtime.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn } from '../i18n/i18n.js';
 import { escapeHtml as esc } from './html.js';
@@ -339,7 +339,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   }, {
     channelLabel: 'future-war-lockstep',
     nativeHost: 'appassets.androidplatform.net',
-    nativeScheme: 'futurewar://play',
+    nativeScheme: nativeDeepLinkBase(),
     commandFilter: isPlayerAllowedCommand,
     defaultConfig: { preset: 'coop2v2', map: 'urban', modeKey: 'classic', fund: 5000, limit: 'auto' },
   });
@@ -488,11 +488,12 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   copyUrlBtn?.addEventListener('click', async () => {
     const code = client.room?.code;
     if (!code) return;
-    const fallbackBase = location.host === 'appassets.androidplatform.net' ? 'futurewar://play' : `${location.origin}${location.pathname}`;
+    const nativeBase = nativeDeepLinkBase();
+    const fallbackBase = location.host === 'appassets.androidplatform.net' ? nativeBase : `${location.origin}${location.pathname}`;
     const base = client.lanUrls?.[0] || fallbackBase;
     const customWs = urlInp?.value.trim();
     const wsQuery = customWs && customWs !== defaultLanWsUrl() ? `&ws=${encodeURIComponent(customWs)}` : '';
-    const needSlash = !base.startsWith('futurewar://') && !base.endsWith('.html');
+    const needSlash = !base.startsWith(nativeBase.split('://')[0] + '://') && !base.endsWith('.html');
     const invite = `${base.replace(/\/$/, '')}${needSlash ? '/' : ''}?lan=${code}${wsQuery}`;
     await copyToClipboard(invite);
     if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {

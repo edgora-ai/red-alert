@@ -23,6 +23,7 @@ import {
   isTransportUnit,
   isCoilTurret,
   isRiftHero,
+  isKeyStructure,
 } from '../data/entityTraits.js';
 import {
   DECISION_INTERVAL,
@@ -244,7 +245,8 @@ export class Commander {
       if (!hasTurret) return;
       const base = myBlds.find(b => isCommandHub(b)) || myBlds[0];
       if (!base) return;
-      const threatened = w.opponents(s, 'unit').some(u => Math.hypot(u.x - base.x, u.y - base.y) <= 18);
+      const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
+      const threatened = w.opponents(s, 'unit').some(u => Math.hypot(u.x - base.x, u.y - base.y) <= 18 && (!fairFog || isEntitySeenBySide(w, s, u)));
       if (threatened) w.issueCommand(s, { type: 'shedPower' });
       return;
     }
@@ -345,7 +347,8 @@ export class Commander {
     const hasRadar = buildings.some(b => isTechCenter(b));
     const hasNPower = buildings.some(b => isVolatilePowerPlant(b));
     const baseHub = buildings.find(b => isCommandHub(b)) || buildings[0];
-    const baseUnderThreat = !!(baseHub && w.opponents(s, 'unit').some(u => Math.hypot(u.x - baseHub.x, u.y - baseHub.y) <= 22));
+    const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
+    const baseUnderThreat = !!(baseHub && w.opponents(s, 'unit').some(u => Math.hypot(u.x - baseHub.x, u.y - baseHub.y) <= 22 && (!fairFog || isEntitySeenBySide(w, s, u))));
     // P0-D: 仅在基地安全且急需补雷达时短暂攒钱，绝不因缺核电或遇袭永久冻死全军产线
     const savingTech = !hasRadar && !baseUnderThreat && myUnits.filter(u => u.weapon).length >= 3 && w.credits[s] < 1600;
     const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
@@ -585,8 +588,7 @@ export class Commander {
       }
     }
     // V64 战地抢修：无据点/劫车/残骸任务时，空闲工程师主动抢修 16 格内受损核心建筑或重型/老兵载具
-    const hurtCore = w.buildingsOf(s).filter(b =>
-      ['yard', 'factory', 'npower', 'radar', 'refinery'].includes(b.type) && b.hp < b.maxHp * 0.72);
+    const hurtCore = w.buildingsOf(s).filter(b => (isKeyStructure(b) || isRefinery(b)) && b.hp < b.maxHp * 0.72);
     const hurtVeh = w.unitsOf(s).filter(v =>
       !v.dead && !UNITS[v.type]?.inf && !UNITS[v.type]?.fly
       && ((UNITS[v.type]?.cost || 0) >= 1100 || (v.level || 0) >= 1) && v.hp < v.maxHp * 0.62);
@@ -752,9 +754,11 @@ export class Commander {
       }
     }
     if (!threat && (this.diff.incomeMul ?? 1) >= 0.85) {
+      const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
       let bestIntruder = null, bestD = Infinity, bestHub = hubs[0];
       for (const hub of hubs) {
         for (const u of w.opponents(s, 'unit')) {
+          if (fairFog && !isEntitySeenBySide(w, s, u)) continue;
           const d = Math.hypot(u.x - hub.x, u.y - hub.y);
           if (d <= 15 && d < bestD) {
             bestD = d;
@@ -795,7 +799,8 @@ export class Commander {
     if (!myBlds.length) return;
     const keyHubs = myBlds.filter(b => isCommandHub(b) || isRefinery(b) || isVolatilePowerPlant(b));
     const hubs = keyHubs.length ? keyHubs : [myBlds[0]];
-    const airFoe = pickPriorityAirThreat(w, s, hubs, 22);
+    const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
+    const airFoe = pickPriorityAirThreat(w, s, hubs, 22, { fairFog });
     if (!airFoe) return;
 
     const lowPwr = !!w.power?.[s]?.low;

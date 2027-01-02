@@ -36,6 +36,7 @@ import {
   isCapturableLandmark,
   isRiftHero,
   isCrashHazardUnit,
+  isHeavyGroundVehicle, isEpicUnit, isHighValueUnit, isKeyStructure, isCapitalAir,
   pickGroupVoiceClass,
 } from "../data/entityTraits.js";
 import { createEventBus } from "../engine/eventBus.js";
@@ -406,18 +407,15 @@ export class World {
     this.entities.delete(e.id);
     const fly = e.kind === 'unit' && UNITS[e.type]?.fly;
     const isNuke = e.kind === 'building' && isVolatilePowerPlant(e); // 核电站殉爆：核爆级特效
-    const heavy = e.kind === 'unit' && !fly && !UNITS[e.type]?.inf
-      && ['cheetah', 'tyrant', 'titan', 'apoc', 'prism', 'aurora', 'mlrs', 'longsword'].includes(e.type);
+    const heavy = e.kind === 'unit' && isHeavyGroundVehicle(e);
     const r = e.kind === 'building' ? Math.max(e.w, e.h) * (isNuke ? 1.5 : 0.8) : fly ? 1.1 : 0.6;
     this.fx.push({
       type: 'boom', x: e.x, y: e.y, r, ttl: 16, max: 16,
       alt: fly ? (e.alt ?? 2.2) : 0, nuke: isNuke, shake: isNuke ? 1.2 : undefined,
       bw: e.kind === 'building' ? e.w : 0, bh: e.kind === 'building' ? e.h : 0,
     });
-    const isEpic = (e.kind === 'unit' && ['titan', 'apoc', 'kirov', 'carrier', 'prism'].includes(e.type))
-      || (e.kind === 'building' && (isCommandHub(e) || isVolatilePowerPlant(e)));
-    const isHvKill = (e.kind === 'unit' && ((e.level || 0) >= 2 || ['vanguard', 'volkov', 'falcon', 'titan', 'apoc', 'kirov', 'gunship', 'carrier', 'mcv'].includes(e.type)))
-      || (e.kind === 'building' && ['yard', 'factory', 'radar', 'npower'].includes(e.type));
+    const isEpic = (e.kind === 'unit' && isEpicUnit(e)) || (e.kind === 'building' && (isCommandHub(e) || isVolatilePowerPlant(e)));
+    const isHvKill = (e.kind === 'unit' && ((e.level || 0) >= 2 || isHighValueUnit(e))) || (e.kind === 'building' && isKeyStructure(e));
     if (isHvKill) {
       this.events.push({
         type: 'hvKill',
@@ -455,7 +453,7 @@ export class World {
         dir: e.dir || 0,
         unitType: e.type,
         side: e.side,
-        heavy: ['carrier', 'gunship'].includes(e.type),
+        heavy: isCapitalAir(e),
         ttl: 34,
         max: 34,
       });

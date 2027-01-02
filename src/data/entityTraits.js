@@ -8,34 +8,35 @@ import { createCapabilityRegistry } from '../engine/capabilities.js';
 export const UNIT_VISUAL_TRAITS = {
   ghost:      { flyY: 1.05 },
   reaper:     { flyY: 1.45 },
-  kirov:      { flyY: 2.20, heavyAir: true, crashHazard: true },
-  gunship:    { flyY: 1.60, heavyAir: true },
-  carrier:    { flyY: 2.80, heavyAir: true },
-  cheetah:    { tracked: true },
-  tyrant:     { tracked: true },
+  kirov:      { flyY: 2.20, heavyAir: true, crashHazard: true, epicUnit: true, hvUnit: true },
+  gunship:    { flyY: 1.60, heavyAir: true, capitalAir: true, hvUnit: true },
+  carrier:    { flyY: 2.80, heavyAir: true, capitalAir: true, epicUnit: true, hvUnit: true },
+  cheetah:    { tracked: true, heavyGround: true },
+  tyrant:     { tracked: true, heavyGround: true },
   hunter:     { tracked: true },
-  mlrs:       { tracked: true, siegeArtillery: true },
-  longsword:  { tracked: true, siegeArtillery: true },
+  mlrs:       { tracked: true, siegeArtillery: true, heavyGround: true },
+  longsword:  { tracked: true, siegeArtillery: true, heavyGround: true },
   harvester:  { tracked: true },
-  mcv:        { tracked: true },
-  apoc:       { tracked: true, heavyApex: true },
-  titan:      { heavyApex: true },
-  prism:      { tracked: true },
+  mcv:        { tracked: true, hvUnit: true },
+  apoc:       { tracked: true, heavyApex: true, heavyGround: true, epicUnit: true, hvUnit: true },
+  titan:      { heavyApex: true, heavyGround: true, epicUnit: true, hvUnit: true },
+  prism:      { tracked: true, heavyGround: true, epicUnit: true },
   mirage:     { tracked: true },
-  vanguard:   { overchargeTargets: ['laser', 'prism_tower'] },
-  volkov:     { overchargeTargets: ['tesla'] },
+  aurora:     { heavyGround: true },
+  vanguard:   { overchargeTargets: ['laser', 'prism_tower'], hvUnit: true },
+  volkov:     { overchargeTargets: ['tesla'], hvUnit: true },
   tesla_trooper: { overchargeTargets: ['tesla'] },
-  falcon:     { riftHero: true },
+  falcon:     { riftHero: true, hvUnit: true },
 };
 
 export const BUILDING_VISUAL_TRAITS = {
-  yard:        { topY: 1.50, commandHub: true },
+  yard:        { topY: 1.50, commandHub: true, keyStructure: true },
   power:       { topY: 1.20, powerPlant: true },
-  npower:      { topY: 1.35, powerPlant: true, volatilePower: true },
+  npower:      { topY: 1.35, powerPlant: true, volatilePower: true, keyStructure: true },
   refinery:    { topY: 1.10 },
   barracks:    { topY: 1.00, unitProducer: true, infantryProducer: true },
-  factory:     { topY: 1.20, unitProducer: true, vehicleProducer: true },
-  radar:       { topY: 1.40, techCenter: true },
+  factory:     { topY: 1.20, unitProducer: true, vehicleProducer: true, keyStructure: true },
+  radar:       { topY: 1.40, techCenter: true, keyStructure: true },
   laser:       { topY: 1.00, searchlight: true },
   sam:         { topY: 1.00, searchlight: true },
   railgun:     { topY: 1.00, searchlight: true },
@@ -77,12 +78,17 @@ export const RED_ALERT_CAPABILITIES = createCapabilityRegistry({
     if (v.riftHero) roles.push('rift_hero');
     if (v.heavyApex) roles.push('heavy_apex');
     if (v.crashHazard) roles.push('crash_hazard');
+    if (v.heavyGround) roles.push('heavy_ground');
+    if (v.epicUnit) roles.push('epic_unit');
+    if (v.hvUnit) roles.push('hv_unit');
+    if (v.capitalAir) roles.push('capital_air');
     return { roles, traits: v };
   },
   deriveBuilding: (type, def) => {
     const v = BUILDING_VISUAL_TRAITS[type] || {};
     const roles = [];
     if (v.commandHub) roles.push('command_hub');
+    if (v.keyStructure) roles.push('key_structure');
     if (v.powerPlant) roles.push('power_plant');
     if (v.volatilePower) roles.push('volatile_power');
     if (def.refinery) roles.push('refinery');
@@ -193,6 +199,11 @@ export const isRiftHero = (e) => hasRole(e, 'rift_hero', 'unit');
 export const isHeroUltUnit = (e) => hasRole(e, 'hero_ult', 'unit');
 export const isCrashHazardUnit = (e) => hasRole(e, 'crash_hazard', 'unit');
 export const isHeavyApexUnit = (e) => hasRole(e, 'heavy_apex', 'unit');
+export const isHeavyGroundVehicle = (e) => hasRole(e, 'heavy_ground', 'unit');
+export const isEpicUnit = (e) => hasRole(e, 'epic_unit', 'unit');
+export const isHighValueUnit = (e) => hasRole(e, 'hv_unit', 'unit');
+export const isKeyStructure = (e) => hasRole(e, 'key_structure', 'building');
+export const isCapitalAir = (e) => hasRole(e, 'capital_air', 'unit');
 
 export function canOverchargeTarget(unit, building) {
   if (!unit || !building || building.kind !== 'building') return false;
