@@ -665,6 +665,9 @@ export function createPersistentAnchorMemoryStore(filePath = null) {
   }
   const store = createAnchorMemoryStore(initial);
   let saveTimer = null;
+  let asyncSaving = false;
+  let pendingDirty = false;
+  let saveSeq = 0;
 
   function flushNow() {
     if (!filePath) return false;
@@ -672,7 +675,8 @@ export function createPersistentAnchorMemoryStore(filePath = null) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    const tmp = `${filePath}.${process.pid}.tmp`;
+    pendingDirty = false;
+    const tmp = `${filePath}.${process.pid}.${++saveSeq}.tmp`;
     try {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(store.serialize(), null, 2), 'utf8');
@@ -684,11 +688,37 @@ export function createPersistentAnchorMemoryStore(filePath = null) {
     }
   }
 
+  async function flushAsync() {
+    if (!filePath) return false;
+    if (asyncSaving) {
+      pendingDirty = true;
+      return false;
+    }
+    asyncSaving = true;
+    try {
+      do {
+        pendingDirty = false;
+        const tmp = `${filePath}.${process.pid}.${++saveSeq}.tmp`;
+        const payload = JSON.stringify(store.serialize(), null, 2);
+        try {
+          await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+          await fs.promises.writeFile(tmp, payload, 'utf8');
+          await fs.promises.rename(tmp, filePath);
+        } catch {
+          await fs.promises.unlink(tmp).catch(() => {});
+        }
+      } while (pendingDirty);
+      return true;
+    } finally {
+      asyncSaving = false;
+    }
+  }
+
   function scheduleSave() {
     if (!filePath || saveTimer) return;
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      flushNow();
+      flushAsync();
     }, 650);
     saveTimer.unref?.();
   }
@@ -697,6 +727,7 @@ export function createPersistentAnchorMemoryStore(filePath = null) {
     store,
     filePath,
     scheduleSave,
+    flushAsync,
     flushNow,
   };
 }

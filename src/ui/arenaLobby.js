@@ -442,6 +442,11 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   return {
     client,
     open: openDialog,
+    close() {
+      stopPolling();
+      dialog?.close?.();
+    },
+    refreshMatches,
     refresh() {
       renderMutatorPills();
       renderStatus();
