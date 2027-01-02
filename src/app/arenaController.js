@@ -108,12 +108,9 @@ export function createArenaController(app) {
 
   function postApi(route, payload, method = 'POST') {
     const origin = (lastBaseUrl || '').replace(/\/$/, '');
-    const opts = { method };
-    if (payload !== undefined) {
-      opts.headers = { 'Content-Type': 'application/json' };
-      opts.body = JSON.stringify(payload);
-    }
-    return fetch(`${origin}${route}`, opts).then(r => r.json());
+    const opts = { method, ...(typeof AbortSignal?.timeout === 'function' ? { signal: AbortSignal.timeout(8000) } : {}) };
+    if (payload !== undefined) { opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(payload); }
+    return fetch(`${origin}${route}`, opts).then(async r => { const d = await r.json().catch(() => ({})); return r.ok ? d : { ok: false, error: d.error || `HTTP ${r.status}`, ...d }; });
   }
 
   const audienceOverlay = createAudienceOverlay({
@@ -485,9 +482,10 @@ export function createArenaController(app) {
       const msg = isEn()
         ? `Match [${sync.matchId}] is for "${syncGameId}" — open its dedicated client.`
         : `对局 [${sync.matchId}] 属于「${syncGameId}」，请使用对应独立客户端观战或参战。`;
-      stop();
+      const wasLive = liveMode;
+      stop({ keepLive: wasLive });
       if (app.world) app.world.messages.push({ side: app.world.localSide, text: `⚠ ${msg}`, ttl: 300 });
-      else app.showFatal?.(msg);
+      else if (!wasLive) app.showFatal?.(msg);
       return;
     }
     const cfg = sync.config || {};
@@ -912,19 +910,22 @@ export function createArenaController(app) {
       liveAttachTimer = null;
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       livePollCtrl = ctrl;
+      const pollTimeout = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
       try {
         const res = await fetch(`${origin}/api/arena/live/current`, ctrl ? { signal: ctrl.signal } : undefined);
         if (!liveMode || myEpoch !== liveEpoch) return;
         if (res.ok) {
           const data = await res.json();
           if (typeof data?.channelEnabled === 'boolean') serverChannelEnabled = data.channelEnabled;
+          const remoteGameId = data?.match?.gameId || data?.gameId || 'red-alert';
+          const supportedGame = remoteGameId === 'red-alert' || remoteGameId === 'star-rift';
           const remoteStatus = data?.match?.status ?? data?.status ?? null;
           const currentEnded = serverStatus === 'ended' || !!app.world?.winner;
           const needSwitch = !active
             || !syncOk
             || !wsConnected
             || (data?.matchId && data.matchId !== matchId && (currentEnded || remoteStatus === 'running' || remoteStatus === 'waiting'));
-          if (data?.matchId && needSwitch && (!active || data.matchId !== matchId || !syncOk || !wsConnected)) {
+          if (supportedGame && data?.matchId && needSwitch && (!active || data.matchId !== matchId || !syncOk || !wsConnected)) {
             app.sound?.unlock?.();
             const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
             if (ov) ov.classList.add('hidden');
@@ -941,6 +942,7 @@ export function createArenaController(app) {
         }
       } catch { /* retry cleanly on transient server restart */ }
       finally {
+        if (pollTimeout) clearTimeout(pollTimeout);
         if (livePollCtrl === ctrl) livePollCtrl = null;
       }
       const runningHealthy = active && syncOk && serverStatus !== 'ended' && !app.world?.winner;

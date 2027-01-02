@@ -48,6 +48,7 @@ export function createAgentArenaServer({
   anchorLlmCallFn = null,
   anchorLlmStreamFn = null,
   maxActiveMatches = 12,
+  wsIdleTimeoutMs = 30000,
 } = {}) {
   let boundPort = port;
   const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide, canWrite, msgCount, msgWindowAt }
@@ -786,6 +787,7 @@ export function createAgentArenaServer({
         () => {
           wsClients.delete(client);
         },
+        { idleTimeoutMs: wsIdleTimeoutMs },
       );
       wsClients.add(client);
       client.ws.sendJson({ type: 'arena_welcome', matches: manager.listMatches() });
