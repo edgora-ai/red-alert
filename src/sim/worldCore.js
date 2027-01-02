@@ -600,7 +600,7 @@ export class World {
   updateProduction(b, lines) { return prod.updateProduction(this, b, lines); }
 
   // ---------- 战术指令 / 移动 / 占领子系统委托（src/sim/unitOrders.js） ----------
-  cmdMove(side, ids, x, y, mode, queued = false, offs = orders.groupOffsets(ids.length), matchSpeed = false) {
+  cmdMove(side, ids, x, y, mode, queued = false, offs = null, matchSpeed = false) {
     return orders.cmdMove(this, side, ids, x, y, mode, queued, offs, matchSpeed);
   }
   cmdFormation(side, ids, x0, y0, x1, y1, mode = "move", arc = false, queued = false, matchSpeed = false) {
@@ -644,6 +644,7 @@ export class World {
 
   // 超级武器双阵营分化：蓝军「天基离子炮」（螺旋汇聚光柱+EMP瘫痪） / 红军「战术核导弹」（3D蘑菇云+12s辐射区）
   cmdSuper(side, x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (this.noSuperweapons) {
       if (side === this.humanSide) { this.messages.push({ side, text: '本局已启用「禁用超武」变异规则', ttl: 90 }); this.events.push({ type: 'error' }); }
       return false;

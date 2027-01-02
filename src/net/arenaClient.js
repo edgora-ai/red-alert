@@ -19,13 +19,16 @@ export function httpToWsArenaUrl(httpUrl) {
 }
 
 export class ArenaClient {
-  constructor(baseUrl = defaultArenaHttpUrl(), handlers = {}) {
+  constructor(baseUrl = defaultArenaHttpUrl(), handlers = {}, opts = {}) {
     this.baseUrl = String(baseUrl || defaultArenaHttpUrl()).trim().replace(/\/+$/, '');
     this.handlers = handlers;
     this.ws = null;
     this.wsState = 'disconnected';
     this.pingTimer = null;
     this.rttMs = null;
+    this.lastPongAt = 0;
+    this.staleTimeoutMs = Math.max(4000, Number(opts.staleTimeoutMs) || 18000);
+    this.pingIntervalMs = Math.max(500, Number(opts.pingIntervalMs) || 2500);
   }
 
   setBaseUrl(url) {
@@ -34,11 +37,12 @@ export class ArenaClient {
   }
 
   async request(path, opts = {}) {
+    const timeoutMs = opts.timeoutMs === 0 ? 0 : (Number(opts.timeoutMs) || 8000);
     const res = await fetch(`${this.baseUrl}${path}`, {
       method: opts.method || 'GET',
       headers: { 'Content-Type': 'application/json' },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
-      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
+      signal: timeoutMs > 0 && typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined,
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -111,17 +115,25 @@ export class ArenaClient {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      this.lastPongAt = Date.now();
       this.wsState = 'connected';
       this.sendWs({ type: 'subscribe', matchId, side, claimHuman: !!claimHuman, name });
       this.pingTimer = setInterval(() => {
-        if (this.ws?.readyState === 1) this.sendWs({ type: 'ping', t: Date.now() });
-      }, 2500);
+        if (this.ws?.readyState !== 1) return;
+        if (this.lastPongAt > 0 && (Date.now() - this.lastPongAt) > this.staleTimeoutMs) {
+          try { this.ws.close(); } catch { /* ignore */ }
+          return;
+        }
+        this.sendWs({ type: 'ping', t: Date.now() });
+      }, this.pingIntervalMs);
+      this.pingTimer?.unref?.();
     };
 
     ws.onmessage = ev => {
       if (this.ws !== ws) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      this.lastPongAt = Date.now();
       if (msg.type === 'pong') {
         this.rttMs = Math.max(1, Date.now() - Number(msg.t || Date.now()));
         onRtt?.(this.rttMs);
