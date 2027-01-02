@@ -35,7 +35,7 @@ export function attachWebSocket(
   socket,
   onMessage,
   onClose,
-  { maxPayloadBytes = 1024 * 1024, maxWriteBufferBytes = 4 * 1024 * 1024 } = {},
+  { maxPayloadBytes = 1024 * 1024, maxWriteBufferBytes = 4 * 1024 * 1024, idleTimeoutMs = 0 } = {},
 ) {
   let buf = Buffer.alloc(0);
   let pendingChunks = [];
@@ -45,11 +45,16 @@ export function attachWebSocket(
   let fragBytes = 0;
   let closing = false;
   let cleanedUp = false;
+  let lastActivityAt = Date.now();
+  let idleTimer = null;
+
+  try { socket.setKeepAlive?.(true, 15000); } catch { /* ignore */ }
 
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
     closing = true;
+    if (idleTimer) { clearInterval(idleTimer); idleTimer = null; }
     buf = Buffer.alloc(0);
     pendingChunks = [];
     pendingBytes = 0;
@@ -115,6 +120,7 @@ export function attachWebSocket(
 
   socket.on('data', chunk => {
     if (closing || cleanedUp) return;
+    lastActivityAt = Date.now();
     if (buf.length + pendingBytes + chunk.length > maxPayloadBytes + 14) {
       api.close({ forceDestroy: true });
       return;
@@ -202,6 +208,21 @@ export function attachWebSocket(
     }
   });
 
+  if (idleTimeoutMs > 0) {
+    const checkEvery = Math.max(50, Math.floor(idleTimeoutMs / 3));
+    idleTimer = setInterval(() => {
+      if (closing || cleanedUp || socket.destroyed) return;
+      const idle = Date.now() - lastActivityAt;
+      if (idle >= idleTimeoutMs) {
+        api.close({ forceDestroy: true });
+        return;
+      }
+      if (idle >= checkEvery) sendFrame(0x9, Buffer.alloc(0));
+    }, checkEvery);
+    idleTimer.unref?.();
+  }
+
+  socket.on('end', () => api.close({ forceDestroy: true }));
   socket.on('close', cleanup);
   socket.on('error', cleanup);
   return api;

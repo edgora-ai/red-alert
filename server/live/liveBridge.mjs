@@ -229,7 +229,7 @@ export function translateToAudienceActions(ev) {
 
 export function resolveActiveLiveMatch(manager) {
   if (typeof manager?.getActiveLiveRoom === 'function') {
-    const room = manager.getActiveLiveRoom();
+    const room = manager.getActiveLiveRoom({ broadcastOnly: true }) || manager.getActiveLiveRoom();
     return room ? manager.serializeMatchSummary(room) : null;
   }
   const list = manager?.listMatches?.() || [];

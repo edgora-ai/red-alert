@@ -58,7 +58,7 @@ export function createLobbyShell(app) {
   function returnToLobby() {
     try {
       app.arena?.stop?.();
-      if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.();
+      if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.(!app.world?.winner);
       app.lockstep?.destroy?.();
       app.lockstep = null;
       app.clearLanPending?.();

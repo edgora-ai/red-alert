@@ -88,7 +88,7 @@ function nextUnusedColor(seats) {
   return PAINT_KEYS.find(c => !used.has(c)) || PAINT_KEYS[0];
 }
 
-export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_DIR, silent = false } = {}) {
+export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_DIR, silent = false, wsIdleTimeoutMs = 30000 } = {}) {
   let nextClientId = 1;
   const clients = new Map(); // id -> { id, name, ws, roomCode }
   const rooms = new Map();   // code -> room
@@ -226,6 +226,23 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     }
   }
 
+  function resetRoomToLobby(room) {
+    room.status = LAN_ROOM_STATUS.LOBBY;
+    room.match = null;
+    for (const s of room.seats) {
+      if (s.kind === 'human' && !room.members.has(s.clientId)) {
+        s.kind = 'open';
+        s.clientId = null;
+        s.name = '';
+        s.ready = false;
+      } else if (s.kind === 'human' && s.clientId !== room.hostId) {
+        s.ready = false;
+      }
+    }
+    broadcastRoom(room, { type: 'roomState', room: serializeRoom(room) });
+    broadcastRoomList();
+  }
+
   function removeClientFromRoom(client) {
     if (!client.roomCode) return;
     const room = rooms.get(client.roomCode);
@@ -252,6 +269,9 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       }
       if (room.members.size === 0) {
         rooms.delete(room.code);
+        broadcastRoomList();
+      } else if (m.activeSides.size === 0) {
+        resetRoomToLobby(room);
       }
       return;
     }
@@ -416,20 +436,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
         }
         if ([...m.activeSides].some(s => !m.endedSides.has(s))) return;
       }
-      room.status = LAN_ROOM_STATUS.LOBBY;
-      room.match = null;
-      for (const s of room.seats) {
-        if (s.kind === 'human' && !room.members.has(s.clientId)) {
-          s.kind = 'open';
-          s.clientId = null;
-          s.name = '';
-          s.ready = false;
-        } else if (s.kind === 'human' && s.clientId !== room.hostId) {
-          s.ready = false;
-        }
-      }
-      broadcastRoom(room, { type: 'roomState', room: serializeRoom(room) });
-      broadcastRoomList();
+      resetRoomToLobby(room);
       return;
     }
 
@@ -754,6 +761,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
         removeClientFromRoom(client);
         clients.delete(client.id);
       },
+      { idleTimeoutMs: wsIdleTimeoutMs },
     );
     clients.set(client.id, client);
   });
