@@ -60,7 +60,7 @@ export function buildDeco(ren) {
       }
     }
   const dummy = new THREE.Object3D();
-  const inst = (modelOrFn, list, fogOpts = null, trackKeys = false) => {
+  const inst = (modelOrFn, list, fogOpts = null, trackKeys = false, castShadow = true) => {
     if (!list.length) return;
     const model = typeof modelOrFn === 'function' ? modelOrFn() : modelOrFn;
     // 保留树干与木质分枝独立（skipFirst=true 时不随风摆动），对其余树冠与静态装饰网格做 L2 顶点色合批
@@ -99,7 +99,7 @@ export function buildDeco(ren) {
       }
       if (ren.worldFog) applyWorldFog(src.material, ren.worldFog.uniforms, opts);
       const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
-      im.castShadow = true;
+      im.castShadow = !!castShadow;
       im.receiveShadow = true;
       const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
       locals.push(local);
@@ -405,24 +405,24 @@ export function buildDeco(ren) {
     }
   }
 
-  inst(() => makeCrate(), props[0], null, 'crate');
-  inst(() => makeBarrel(), props[1], null, 'barrel');
-  inst(() => makeSandbags(), props[2]);
-  inst(() => makeBarrier(), barriers);
+  inst(() => makeCrate(), props[0], null, 'crate', !ren.lowfx);
+  inst(() => makeBarrel(), props[1], null, 'barrel', !ren.lowfx);
+  inst(() => makeSandbags(), props[2], null, false, !ren.lowfx);
+  inst(() => makeBarrier(), barriers, null, false, !ren.lowfx);
   inst(() => makeLightPost(), lamps, null, 'lamp');
   inst(() => makeMineDerrick(), derricks);
   inst(() => makeCanyonPylon(), pylons, null, 'pylon');
   inst(() => makeHedgehog(), hedgehogs);
   inst(() => makeRuinedWall(), ruins);
   inst(() => makeBurnedCar(), burnedCars);
-  inst(() => makeReeds(), reeds, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
-  inst(() => makeBush(mapType), bushes, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
+  inst(() => makeReeds(), reeds, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds', false);
+  inst(() => makeBush(mapType), bushes, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush', false);
   inst(() => makeSnowPine(), snowPines, treeWind, 'snowPine');
   inst(() => makeWillow(), willows, treeWind, 'willow');
-  inst(() => makeWildflowers(), wildflowers, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
-  inst(() => makeLilyPad(), lilyPads);
-  inst(() => makeShoreBoulder(), shoreBoulders);
-  inst(() => makeDriftwood(), driftwood);
+  inst(() => makeWildflowers(), wildflowers, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } }, false, false);
+  inst(() => makeLilyPad(), lilyPads, null, false, false);
+  inst(() => makeShoreBoulder(), shoreBoulders, null, false, false);
+  inst(() => makeDriftwood(), driftwood, null, false, false);
   if (pebbles.length) {
     const pebModel = makePebbles();
     const pMeshes = [];
