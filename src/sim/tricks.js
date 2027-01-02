@@ -77,7 +77,7 @@ export function cmdHijack(world, side, ids = [], targetId, queued = false) {
 
 export function updateHijackOrder(world, u) {
   const t = world.entities.get(u.order.targetId);
-  if (!t || t.dead || !isHijackableChassis(world, u.side, t)) {
+  if (!t || t.dead || !isHijackableChassis(world, u.side, t) || (UNITS[t.type]?.stealth && !isStealthDetectedBySide(world, t, u.side))) {
     u.path = null;
     u.targetId = null;
     world.arriveAdvance(u);

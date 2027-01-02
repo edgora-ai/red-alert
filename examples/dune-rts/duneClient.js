@@ -73,7 +73,7 @@ let renderer3d = null;
 const audioHost = {
   beep(freq, dur, type = 'triangle', gain = 0.08, ev = null) {
     try {
-      if (!actx || !audioGraph) return;
+      if (!actx || !audioGraph || (actx.state && actx.state !== 'running')) return;
       const o = actx.createOscillator();
       const g = actx.createGain();
       o.type = type;

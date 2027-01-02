@@ -156,7 +156,7 @@ export function popQueued(world, u) {
   }
   if (nx.type === 'attack' || nx.type === 'capture') {
     const t = world.entities.get(nx.targetId);
-    if (!t || t.dead || world.allied(u.side, t.side)) return world.popQueued(u);
+    if (!t || t.dead || world.allied(u.side, t.side) || (t.kind === 'unit' && UNITS[t.type]?.stealth && !isStealthDetectedBySide(world, t, u.side))) return world.popQueued(u);
     u.order = nx; u.targetId = nx.targetId;
     return true;
   }
@@ -182,7 +182,7 @@ export function popQueued(world, u) {
   }
   if (nx.type === 'hijack') {
     const t = world.entities.get(nx.targetId);
-    if (!t || t.dead || !isHijackableChassis(world, u.side, t)) return world.popQueued(u);
+    if (!t || t.dead || !isHijackableChassis(world, u.side, t) || (UNITS[t.type]?.stealth && !isStealthDetectedBySide(world, t, u.side))) return world.popQueued(u);
     u.order = { type: 'hijack', targetId: t.id };
     u.targetId = null; u.path = null; u.repathCd = 0;
     return true;
@@ -244,8 +244,9 @@ export function cmdPatrol(world, side, ids, x, y, queued = false) {
 
 // V141 静默停火开关（[Alt+H]）：关闭自动索敌防止潜行单位提前破隐，但仍严格执行手动右键点名攻击与强制炮击
 export function cmdToggleHoldFire(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const eligible = [];
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.dead || u.kind !== 'unit' || u.side !== side || !u.weapon) continue;
     eligible.push(u);
@@ -287,10 +288,11 @@ export function cmdHold(world, side, ids, queued = false) {
 
 // V119: 动态护航指令（右键友军矿车/MCV/英雄/旗舰 → 贴身伴随护航并在 8.5 格拴绳内自动拦截来敌）
 export function cmdEscort(world, side, ids, targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const vip = world.entities.get(targetId);
   if (!vip || vip.dead || vip.kind !== 'unit' || !world.allied(side, vip.side)) return false;
   const sentIds = [];
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon || u.id === vip.id) continue;
     if (queued && u.order && u.order.type !== 'idle') {
@@ -317,6 +319,7 @@ export function cmdEscort(world, side, ids, targetId, queued = false) {
 
 // V133 经典红警矿车立即返厂卸矿（右键己方精炼厂或按 D，不受 50% 载矿阈值限制，急救变现/避险！）
 export function cmdReturnOre(world, side, ids, refineryId = null) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const fixedRef = refineryId != null ? world.entities.get(refineryId) : null;
   const validFixed = fixedRef && !fixedRef.dead && fixedRef.kind === 'building'
     && fixedRef.side === side && !fixedRef.poweredOff && BUILDINGS[fixedRef.type]?.refinery
@@ -324,7 +327,7 @@ export function cmdReturnOre(world, side, ids, refineryId = null) {
   const sent = [];
   let totalOre = 0;
   let missingRef = false;
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.dead || u.kind !== 'unit' || u.side !== side || !isHarvester(u)) continue;
     if (!((u.load || 0) > 0)) continue;
@@ -407,13 +410,15 @@ export function cmdAttack(world, side, ids, targetId, queued = false) {
 
 // V112 经典红警防御塔手动点名集火（选定光棱/激光/磁暴/轨炮/防空塔右键敌军强制锁定优先目标）
 export function cmdTurretFocus(world, side, ids, targetId) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const t = world.entities.get(targetId);
   if (!t || t.dead) return false;
+  if (t.kind === 'unit' && UNITS[t.type]?.stealth && !isStealthDetectedBySide(world, t, side)) return false;
   const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
   if (!world.hostile(side, t.side) && !isTrap) return false;
   const isAir = !!world.unitDef(t)?.fly;
   let locked = 0;
-  for (const id of ids || []) {
+  for (const id of ids) {
     const b = world.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side || b.dead || !b.weapon) continue;
     const w = WEAPONS[b.weapon];
@@ -431,11 +436,11 @@ export function cmdTurretFocus(world, side, ids, targetId) {
 
 // V128 经典红警强制炮击地面（Alt+G）：无视视野盲炸烟雾/树林伏兵、引爆敌方雷场与油料堆、炸出战术弹坑掩体
 export function cmdForceFire(world, side, ids, x, y, queued = false) {
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (!Array.isArray(ids) || !ids.length || !Number.isFinite(x) || !Number.isFinite(y)) return false;
   const tx = clamp(x, 1, world.w - 1);
   const ty = clamp(y, 1, world.h - 1);
   const sentIds = [];
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon) continue;
     const w = WEAPONS[u.weapon];
@@ -538,13 +543,14 @@ export function cmdCapture(world, side, ids, targetId, queued = false) {
 
 // PR #31 工程师战地焊修（右键受损友军地面载具/机甲免费前线焊修；右键受损友军建筑立即抢修 +35% HP）
 export function cmdFieldRepair(world, side, ids, targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const t = world.entities.get(targetId);
   if (!t || t.dead || !world.allied(side, t.side) || t.hp >= t.maxHp - 0.5) return false;
   const validVeh = t.kind === 'unit' && !UNITS[t.type]?.inf && !UNITS[t.type]?.fly;
   const validBld = t.kind === 'building' && !BUILDINGS[t.type]?.indestructible;
   if (!validVeh && !validBld) return false;
   let sent = 0;
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.side !== side || u.dead || !UNITS[u.type]?.capture || u.id === t.id) continue;
     if (queued && u.order && u.order.type !== 'idle') {
@@ -565,10 +571,11 @@ export function cmdFieldRepair(world, side, ids, targetId, queued = false) {
 
 // PR #25 步兵进驻城市战术堡垒（中立或己方）
 export function cmdGarrison(world, side, ids, targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const b = world.entities.get(targetId);
   if (!b || b.dead || b.kind !== 'building') return false;
   let sent = 0;
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.side !== side || !canUnitGarrison(u, b)) continue;
     if (queued && u.order && u.order.type !== 'idle') {
@@ -589,10 +596,11 @@ export function cmdGarrison(world, side, ids, targetId, queued = false) {
 
 // PR #25 地面单位登乘两栖气垫登陆艇
 export function cmdEmbark(world, side, ids, targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const t = world.entities.get(targetId);
   if (!t || t.dead || t.kind !== 'unit' || t.side !== side) return false;
   let sent = 0;
-  for (const id of ids || []) {
+  for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.side !== side || !canUnitEmbark(u, t)) continue;
     if (queued && u.order && u.order.type !== 'idle') {
@@ -621,8 +629,9 @@ export function cmdUnloadOne(world, side, id, index) {
 }
 
 export function cmdEvacuate(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   let any = false;
-  for (const id of ids || []) {
+  for (const id of ids) {
     const e = world.entities.get(id);
     if (!e || e.dead || e.side !== side) continue;
     if (e.kind === 'building' && e.garrison?.length) {

@@ -332,7 +332,8 @@ export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
 
 // 4) 一键残血倒车撤修指令（筛选 <45% 伤兵/伤车，无则回退 <75%，载具自动倒车护前甲退回最近修理厂/工程师/医院/主基地）
 export function retreatDamagedUnits(world, side, ids = []) {
-  const units = (ids || [])
+  if (!Array.isArray(ids) || !ids.length) return false;
+  const units = ids
     .map(id => world.entities.get(id))
     .filter(u => u && !u.dead && u.kind === 'unit' && u.side === side && u.hp < u.maxHp);
   if (!units.length) return false;

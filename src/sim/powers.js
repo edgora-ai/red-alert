@@ -677,6 +677,7 @@ function heroSkillCd(u, spec) {
 }
 export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
   if (world.winner || !world.sides[side] || world.eliminated.has(side)) return false;
+  if (!Array.isArray(ids) || !ids.length) return false;
   let castAny = false;
   for (const id of ids) {
     const u = world.entities.get(id);
@@ -686,16 +687,16 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
 
     if (u.type === 'titan') {
       let dir = u.dir;
-      if (typeof tx === 'number' && typeof ty === 'number' && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
+      if (Number.isFinite(tx) && Number.isFinite(ty) && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
         dir = Math.atan2(ty - u.y, tx - u.x);
       } else {
         const lock = u.targetId != null ? world.entities.get(u.targetId) : null;
-        if (lock && !lock.dead && world.hostile(side, lock.side)) {
+        if (lock && !lock.dead && world.hostile(side, lock.side) && isEntitySeenBySide(world, side, lock)) {
           dir = Math.atan2(lock.y - u.y, lock.x - u.x);
         } else {
           const near = world.opponents(side, 'unit')
             .concat(world.opponents(side, 'building'))
-            .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range + 2)
+            .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range + 2 && isEntitySeenBySide(world, side, t))
             .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y))[0];
           if (near) dir = Math.atan2(near.y - u.y, near.x - u.x);
         }
@@ -735,7 +736,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
     } else if (u.type === 'carrier') {
       const foes = world.opponents(side, 'unit')
         .concat(world.opponents(side, 'building'))
-        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range)
+        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range && isEntitySeenBySide(world, side, t))
         .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y));
       if (!foes.length) {
         if (side === world.humanSide) {
@@ -764,9 +765,9 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
     } else if (u.type === 'gunship') {
       const allFoes = world.opponents(side, 'unit')
         .concat(world.opponents(side, 'building'))
-        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range + 1.5);
+        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range + 1.5 && isEntitySeenBySide(world, side, t));
       let cx = null, cy = null;
-      if (typeof tx === 'number' && typeof ty === 'number') {
+      if (Number.isFinite(tx) && Number.isFinite(ty)) {
         const d = dist(u.x, u.y, tx, ty);
         if (d <= spec.range) {
           cx = tx; cy = ty;
@@ -777,7 +778,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         }
       } else {
         const lock = u.targetId != null ? world.entities.get(u.targetId) : null;
-        if (lock && !lock.dead && world.hostile(side, lock.side) && dist(u.x, u.y, lock.x, lock.y) <= spec.range + 1.5) {
+        if (lock && !lock.dead && world.hostile(side, lock.side) && isEntitySeenBySide(world, side, lock) && dist(u.x, u.y, lock.x, lock.y) <= spec.range + 1.5) {
           cx = lock.x; cy = lock.y;
         } else if (allFoes.length) {
           allFoes.sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y));
@@ -829,11 +830,11 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
       castAny = true;
     } else if (u.type === 'kirov') {
       let dir = u.dir;
-      if (typeof tx === 'number' && typeof ty === 'number' && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
+      if (Number.isFinite(tx) && Number.isFinite(ty) && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
         dir = Math.atan2(ty - u.y, tx - u.x);
       } else {
         const lock = u.targetId != null ? world.entities.get(u.targetId) : null;
-        if (lock && !lock.dead && world.hostile(side, lock.side)) dir = Math.atan2(lock.y - u.y, lock.x - u.x);
+        if (lock && !lock.dead && world.hostile(side, lock.side) && isEntitySeenBySide(world, side, lock)) dir = Math.atan2(lock.y - u.y, lock.x - u.x);
       }
       u.dir = dir;
       for (let i = 0; i < spec.bombs; i++) {
@@ -885,7 +886,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
       // PR #24 红军英雄「磁暴突击英雄」终极技：高压磁暴风暴（连环高压落雷 + 1.8s 瘫痪 + 3s 个人铁幕）
       const foes = world.opponents(side, 'unit')
         .concat(world.opponents(side, 'building'))
-        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.radius)
+        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.radius && isEntitySeenBySide(world, side, t))
         .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y))
         .slice(0, spec.targets);
       for (const t of foes) {

@@ -12,6 +12,15 @@ export function syncToneMapping(ren) {
   ren.renderer.toneMappingExposure = postfxOn ? 1.0 : 1.08;
 }
 
+export function syncTerrainFastMode(ren) {
+  const uFast = ren?.terrain?.material?.userData?.uFastTerrain
+    || ren?.terrainMat?.userData?.uFastTerrain
+    || ren?.terrainLayers?.[0]?.material?.userData?.uFastTerrain;
+  if (!uFast) return;
+  const fast = !!(ren.lowfx || (ren._mobileOptimized && (ren.qualityTier !== 'high' || (ren.dynLevel || 0) >= 1)));
+  uFast.value = fast ? 1.0 : 0.0;
+}
+
 export function applyMobileRenderProfile(ren) {
   if (!ren?.renderer) return;
   const q = ren.quality || {};
@@ -37,9 +46,7 @@ export function applyMobileRenderProfile(ren) {
     if (wantFill && !ren.fill.parent) ren.scene.add(ren.fill);
     else if (!wantFill && ren.fill.parent) ren.scene.remove(ren.fill);
   }
-  const fastTerr = (ren.lowfx || (ren._mobileOptimized && ren.qualityTier !== 'high')) ? 1.0 : 0.0;
-  const uFast = ren.terrain?.material?.userData?.uFastTerrain || ren.terrainMat?.userData?.uFastTerrain;
-  if (uFast) uFast.value = fastTerr;
+  syncTerrainFastMode(ren);
   if (ren.skyBirds?.length) {
     for (const b of ren.skyBirds) if (b?.g) b.g.visible = !ren.lowfx;
   }
@@ -130,8 +137,7 @@ function applyDynLevel(ren, nextLevel, isMobile) {
       ren.postfx.setQuality(nextLevel === 0, 0);
     }
     syncToneMapping(ren);
-    const uFast = ren.terrain?.material?.userData?.uFastTerrain || ren.terrainMat?.userData?.uFastTerrain;
-    if (uFast) uFast.value = (nextLevel >= 1 || ren.lowfx || ren.qualityTier !== 'high') ? 1.0 : 0.0;
+    syncTerrainFastMode(ren);
     const baseSkip = ren._baseShadowSkip || 2;
     ren._shadowSkipFrames = nextLevel === 0 ? baseSkip : nextLevel === 1 ? Math.max(baseSkip, 3) : nextLevel === 2 ? 4 : 6;
     if (ren.renderer?.shadowMap) {

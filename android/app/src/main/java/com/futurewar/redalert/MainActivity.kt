@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var webViewDestroyed = false
+    private var webViewPaused = false
+    private var pendingStopTimers = false
+    private var pendingPauseRunnable: Runnable? = null
     private var lastBackPressMs = 0L
     private var lastDisplayRotation = -1
     private var displayListener: DisplayManager.DisplayListener? = null
@@ -307,6 +310,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        cancelPendingPause()
         if (!webViewDestroyed) runCatching { webView.resumeTimers() }
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null && displayListener == null) {
@@ -369,8 +373,16 @@ class MainActivity : AppCompatActivity() {
         audioFocusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
     }
 
+    private fun cancelPendingPause() {
+        pendingPauseRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingPauseRunnable = null
+        pendingStopTimers = false
+    }
+
     override fun onResume() {
         super.onResume()
+        cancelPendingPause()
+        webViewPaused = false
         val granted = requestGameAudioFocus()
         applyImmersiveMode()
         if (!webViewDestroyed && ::webView.isInitialized) {
@@ -384,29 +396,56 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         if (!isInMultiWindowMode) {
             abandonGameAudioFocus()
-            if (!webViewDestroyed && ::webView.isInitialized) {
-                var pausedWeb = false
-                val pauseWebNow = Runnable {
-                    if (!pausedWeb && !webViewDestroyed && !isInMultiWindowMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        pausedWeb = true
-                        runCatching { webView.onPause() }
-                    }
-                }
-                mainHandler.postDelayed(pauseWebNow, 120L)
-                runCatching {
-                    webView.evaluateJavascript(
-                        "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
-                    ) {
-                        mainHandler.removeCallbacks(pauseWebNow)
-                        pauseWebNow.run()
-                    }
-                }.onFailure {
-                    mainHandler.removeCallbacks(pauseWebNow)
-                    pauseWebNow.run()
-                }
-            }
+            pauseWebViewAfterJs(
+                alsoPauseTimers = false,
+                pauseJs = "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
+            )
         }
         super.onPause()
+    }
+
+    private fun pauseWebViewAfterJs(
+        alsoPauseTimers: Boolean,
+        pauseJs: String = "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
+    ) {
+        if (webViewDestroyed || !::webView.isInitialized) return
+        if (alsoPauseTimers) pendingStopTimers = true
+        if (webViewPaused) {
+            if (pendingStopTimers) {
+                pendingStopTimers = false
+                runCatching { webView.pauseTimers() }
+            }
+            return
+        }
+        if (pendingPauseRunnable != null) return
+        var completed = false
+        val finishPause = Runnable {
+            if (completed || webViewDestroyed) return@Runnable
+            completed = true
+            pendingPauseRunnable = null
+            val shouldPause = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (shouldPause && !webViewPaused) {
+                webViewPaused = true
+                runCatching { webView.onPause() }
+                if (pendingStopTimers) {
+                    pendingStopTimers = false
+                    runCatching { webView.pauseTimers() }
+                }
+            } else {
+                pendingStopTimers = false
+            }
+        }
+        pendingPauseRunnable = finishPause
+        mainHandler.postDelayed(finishPause, 120L)
+        runCatching {
+            webView.evaluateJavascript(pauseJs) {
+                mainHandler.removeCallbacks(finishPause)
+                finishPause.run()
+            }
+        }.onFailure {
+            mainHandler.removeCallbacks(finishPause)
+            finishPause.run()
+        }
     }
 
     override fun onStop() {
@@ -417,11 +456,20 @@ class MainActivity : AppCompatActivity() {
         noisyReceiver = null
         if (!webViewDestroyed && ::webView.isInitialized) {
             if (isInMultiWindowMode) {
-                abandonGameAudioFocus()
-                evalJsSafely("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}")
-                runCatching { webView.onPause() }
+                if (!webViewPaused) {
+                    abandonGameAudioFocus()
+                    pauseWebViewAfterJs(
+                        alsoPauseTimers = true,
+                        pauseJs = "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
+                    )
+                } else {
+                    runCatching { webView.pauseTimers() }
+                }
+            } else if (pendingPauseRunnable != null) {
+                pendingStopTimers = true
+            } else {
+                runCatching { webView.pauseTimers() }
             }
-            runCatching { webView.pauseTimers() }
         }
         super.onStop()
     }
@@ -436,6 +484,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelPendingPause()
+        webViewPaused = false
         abandonGameAudioFocus()
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         displayListener?.let { dm?.unregisterDisplayListener(it) }

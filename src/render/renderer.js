@@ -18,7 +18,7 @@ import { StrategicIconOverlay } from './strategicIcons.js';
 import { getBiome, createTerrainField, createWorldFog, updateWorldFog, disposeWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets } from './terrain.js';
 import { preloadModels } from './assetLoader.js';
 import { getQualityPreset, resolveEffectiveQuality, resolveQualityTier } from '../data/platformSettings.js';
-import { applyMobileRenderProfile, scheduleIconRDispose } from './mobilePerf.js';
+import { applyMobileRenderProfile, scheduleIconRDispose, syncTerrainFastMode } from './mobilePerf.js';
 import { contactTexture, scorchTexture, moltenTexture, trackTexture, headlightTexture, radarSweepTexture, reticleTexture, createOfflineBoltTexture, createRepairWrenchTexture, createStanceBadgeTexture, createExposedEyeTexture } from '../engine/proceduralTextures.js';
 import { computeBattleDamageTrailSpec, buildSuperStrikeTelegraphSpec, computeBuildingPowerAlertSpec, computeBuildingRepairHaloSpec, computeOverclockAuraSpec, computeFuelDepotHazardSpec, computeHeroUltReadySpec, computeGarrisonFortressSpec, computeDebuffVisualSpec, computeUpgradeAuraSpec, computeParachuteDropPose, isFriendlyStealthExposed, computeIronCurtainVisualSpec, createBurningPatchState, computeHarvesterOreFillState, resolveUnitStanceBadge, SUPER_AFTERMATH_CONFIG, createSuperAftermathState, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';
@@ -375,7 +375,7 @@ export class Renderer {
     this.terrainEnvUniforms = envUniforms;
     this.applyBiome(biome);
     this.scene.add(mesh);
-    this.terrainLayers.push(mesh);
+    this.terrainLayers.push(mesh); syncTerrainFastMode(this);
   }
 
   // ---------- 动态岸线泡沫水面（按 3D 河床真实水深着色 + 岸边白浪 + 世界迷雾） ----------
