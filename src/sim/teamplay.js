@@ -173,6 +173,7 @@ export function canUseSmoke(u) {
 
 export function deploySmoke(world, side, ids = []) {
   if (world.winner || !world.sides[side] || world.eliminated.has(side)) return false;
+  if (!Array.isArray(ids) || !ids.length) return false;
   let deployed = 0;
   for (const id of ids) {
     const u = world.entities.get(id);

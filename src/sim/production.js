@@ -413,10 +413,11 @@ export function cmdCancelPlace(world, side) {
 
 // PR #35 兵营/战车工厂无限循环造兵开关（队列完工且资金充足时自动续排同款单位，限非唯一英雄）
 export function cmdToggleLoop(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   let any = false;
   let turnedOn = false;
   let firstName = '';
-  for (const id of ids || []) {
+  for (const id of ids) {
     const b = world.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
     if (!isUnitProducer(b)) continue;
@@ -439,8 +440,9 @@ export function cmdToggleLoop(world, side, ids) {
 
 // V120: 经典红警建筑选择性断电节能（低电危急时刻关停非核心耗电建筑如雷达/工厂，瞬间恢复前线光棱/磁暴塔供电！）
 export function cmdTogglePower(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const eligible = [];
-  for (const id of ids || []) {
+  for (const id of ids) {
     const b = world.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
     if (isCommandHub(b) || (BUILDINGS[b.type]?.power || 0) >= 0) continue; // 建造厂与发电设施不可断电待机
@@ -470,8 +472,9 @@ export function cmdTogglePower(world, side, ids) {
 
 // V152: 经典红警生产队列暂挂 / 恢复（ON HOLD）：冻结单座产线（含建造厂/兵营/工厂/雷达）建造进度且完整保留进度与队列，不断电、不撤单
 export function cmdToggleHoldProd(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const eligible = [];
-  for (const id of ids || []) {
+  for (const id of ids) {
     const b = world.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
     if (!BUILDINGS[b.type]?.produces?.length) continue;
@@ -685,9 +688,10 @@ export function cmdSell(world, side, id) {
 
 // V129+V203 批量变卖选中建筑（混合选区自动保护建造厂防误卖，合计建筑 50% + 排队全额返现）
 export function cmdSellMany(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const raw = [];
   const seen = new Set();
-  for (const id of ids || []) {
+  for (const id of ids) {
     if (seen.has(id)) continue;
     seen.add(id);
     const b = world.entities.get(id);

@@ -1057,7 +1057,11 @@ export function normalizeAgentAction(world, side, rawAction) {
 
   if (mappedType === 'sell' || mappedType === 'repairBuilding' || mappedType === 'togglePower') {
     if (cmd.id == null && rawAction.buildingId != null) cmd.id = Number(rawAction.buildingId);
-    if (!cmd.ids && !Number.isInteger(Number(cmd.id))) {
+    if (cmd.ids != null && !Array.isArray(cmd.ids)) {
+      return { error: `${mappedType} "ids" must be an array` };
+    }
+    const hasIds = Array.isArray(cmd.ids) && cmd.ids.length > 0;
+    if (!hasIds && !Number.isInteger(Number(cmd.id))) {
       return { error: `${mappedType} requires integer "id" (or "buildingId")` };
     }
     if (cmd.id != null) cmd.id = Number(cmd.id);
@@ -1201,7 +1205,10 @@ export function normalizeAgentAction(world, side, rawAction) {
     if (mappedType === 'attack') {
       const target = world.entities.get(cmd.targetId);
       if (!target || target.dead) {
-        const deadPos = world._deadPos?.get(cmd.targetId);
+        const rawDeadPos = world._deadPos?.get(cmd.targetId);
+        const deadPosVisible = rawDeadPos && Number.isFinite(rawDeadPos.x) && Number.isFinite(rawDeadPos.y)
+          && (world.noFog || getObserverVisionGrid(world, side)[world.idx(Math.floor(rawDeadPos.x), Math.floor(rawDeadPos.y))] >= 2);
+        const deadPos = deadPosVisible ? rawDeadPos : null;
         const fx = Number.isFinite(Number(rawAction.x)) ? Number(rawAction.x) : deadPos?.x;
         const fy = Number.isFinite(Number(rawAction.y)) ? Number(rawAction.y) : deadPos?.y;
         if (Number.isFinite(fx) && Number.isFinite(fy)) {

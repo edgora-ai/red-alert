@@ -774,7 +774,7 @@ function claimSynthVoiceSlot(snd, ctx, node, gainNode, startAt, endAt, onRelease
 
 export function tone(snd, { freq, dur, type = 'sine', gain = 0.1, slideTo = null, delay = 0, out = null, lp = null, vary = true }) {
   const ctx = snd.ctx;
-  if (!ctx) return false;
+  if (!ctx || (ctx.state && ctx.state !== 'running')) return false;
   const targetOut = out || snd.sfxBus;
   const exempt = isSynthExemptBus(snd, targetOut);
   const t0 = ctx.currentTime + Math.max(0, delay);
@@ -814,7 +814,7 @@ export function tone(snd, { freq, dur, type = 'sine', gain = 0.1, slideTo = null
 
 export function noise(snd, { dur, type = 'lowpass', freq = 800, freqEnd = null, gain = 0.15, delay = 0, out = null, pink = false }) {
   const ctx = snd.ctx;
-  if (!ctx) return false;
+  if (!ctx || (ctx.state && ctx.state !== 'running')) return false;
   const targetOut = out || snd.sfxBus;
   const exempt = isSynthExemptBus(snd, targetOut);
   const t0 = ctx.currentTime + Math.max(0, delay);

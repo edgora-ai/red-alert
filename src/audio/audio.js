@@ -156,7 +156,7 @@ export class Sound {
   // V54 商业级实录采样播放器：自动 ±变调防机械重复 + 瞬态塑形包络 + 可选高低通 + 精准延迟调度
   playSample(id, { out = null, gain = 1, rate = 1, rateSpread = null, delay = 0, lp = null, hp = null, transientBoost = 0, priority = false } = {}) {
     const ctx = this.ctx;
-    if (!ctx) return false;
+    if (!ctx || (ctx.state && ctx.state !== 'running')) return false;
     const spec = SFX_CLIPS[id];
     if (!spec) return false;
     const buf = this.sfxCache.get(id);
@@ -288,6 +288,8 @@ export class Sound {
     if (!av) return;
     const when = stopAt != null ? Math.max(stopAt, av.startAt ?? stopAt) : (this.ctx?.currentTime ?? 0);
     try { av.src?.stop?.(when); } catch { /* 已自然结束 */ }
+    try { av.src?.disconnect?.(); } catch { /* ignore */ }
+    try { av.gain?.disconnect?.(); } catch { /* ignore */ }
     if (av.closeGain) {
       try {
         av.closeGain.gain.value = 0;
@@ -300,6 +302,7 @@ export class Sound {
   playVoiceBuffer(buf, spec) {
     if (!this.ctx || !this.voiceBus || !buf) return false;
     const ctx = this.ctx;
+    if (ctx.state && ctx.state !== 'running') return false;
     const t0 = ctx.currentTime + (spec.radio ? 0.024 : 0.006);
     if (this.activeVoice && this.activeVoice.endAt > ctx.currentTime) {
       if ((spec.priority || 1) < (this.activeVoice.priority || 1)) return false;
@@ -318,6 +321,14 @@ export class Sound {
     }
     const g = ctx.createGain();
     g.gain.value = spec.profile === 'heavy' ? 1.08 : spec.radio ? 0.96 : 1.0;
+    let voiceEnded = false;
+    src.onended = () => {
+      if (voiceEnded) return;
+      voiceEnded = true;
+      try { src.disconnect?.(); } catch { /* ignore */ }
+      try { g.disconnect?.(); } catch { /* ignore */ }
+      if (this.activeVoice?.src === src) this.activeVoice = null;
+    };
     src.connect(g).connect(this.voiceBus);
     src.start(t0);
     const rawDur = Number.isFinite(buf.duration) ? buf.duration : (buf.length / Math.max(1, buf.sampleRate || ctx.sampleRate));
@@ -326,11 +337,21 @@ export class Sound {
     if (spec.radio) {
       closeGain = ctx.createGain();
       closeGain.gain.value = 1;
+      let closeRefs = 1;
+      let closeDisposed = false;
+      const disposeCloseGain = () => {
+        if (closeDisposed) return;
+        closeDisposed = true;
+        try { closeGain.disconnect?.(); } catch { /* ignore */ }
+      };
+      closeGain.retain = () => { closeRefs++; };
+      closeGain.release = () => { if (--closeRefs <= 0) disposeCloseGain(); };
       closeGain.connect(this.voiceBus);
       this.radioSquelch(false, dur + 0.024, closeGain);
+      closeGain.release();
     }
     this.duckBuses(0.56, 0.78, Math.min(2.6, dur + 0.06), 0.45);
-    this.activeVoice = { src, closeGain, priority: spec.priority || 1, startAt: t0, endAt: t0 + dur };
+    this.activeVoice = { src, gain: g, closeGain, priority: spec.priority || 1, startAt: t0, endAt: t0 + dur };
     return true;
   }
 
@@ -619,7 +640,7 @@ export class Sound {
   }
 
   drain(events, cam = null) {
-    if (!this.ctx) return;
+    if (!this.ctx || (this.ctx.state && this.ctx.state !== 'running')) return;
     if (cam) this.lastCam = cam;
     const now = performance.now();
     const gapTable = {
