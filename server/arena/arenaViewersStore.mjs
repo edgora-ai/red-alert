@@ -16,6 +16,9 @@ export function createPersistentViewerStore(filePath = null) {
   }
   const store = createViewerMemoryStore(initial);
   let saveTimer = null;
+  let writeInFlight = false;
+  let pendingFlush = false;
+  let writeSeq = 0;
 
   function flushNow() {
     if (!filePath) return false;
@@ -23,7 +26,8 @@ export function createPersistentViewerStore(filePath = null) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    const tmp = `${filePath}.${process.pid}.tmp`;
+    pendingFlush = false;
+    const tmp = `${filePath}.${process.pid}.${++writeSeq}.tmp`;
     try {
       const dir = path.dirname(filePath);
       fs.mkdirSync(dir, { recursive: true });
@@ -36,11 +40,40 @@ export function createPersistentViewerStore(filePath = null) {
     }
   }
 
+  async function flushAsync() {
+    if (!filePath) return false;
+    if (writeInFlight) {
+      pendingFlush = true;
+      return true;
+    }
+    writeInFlight = true;
+    let ok = true;
+    try {
+      do {
+        pendingFlush = false;
+        const payload = JSON.stringify(store.serialize(), null, 2);
+        const dir = path.dirname(filePath);
+        const tmp = `${filePath}.${process.pid}.${++writeSeq}.tmp`;
+        try {
+          await fs.promises.mkdir(dir, { recursive: true });
+          await fs.promises.writeFile(tmp, payload, 'utf8');
+          await fs.promises.rename(tmp, filePath);
+        } catch {
+          ok = false;
+          try { await fs.promises.unlink(tmp); } catch { /* ignore */ }
+        }
+      } while (pendingFlush);
+    } finally {
+      writeInFlight = false;
+    }
+    return ok;
+  }
+
   function scheduleSave() {
     if (!filePath || saveTimer) return;
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      flushNow();
+      flushAsync().catch(() => {});
     }, 600);
     saveTimer.unref?.();
   }
@@ -49,6 +82,7 @@ export function createPersistentViewerStore(filePath = null) {
     store,
     filePath,
     scheduleSave,
+    flushAsync,
     flushNow,
   };
 }

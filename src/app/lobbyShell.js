@@ -119,6 +119,10 @@ export function createLobbyShell(app) {
         'swTimers', 'bossBar', 'aceSquadBar', 'battleTicker', 'casterBar', 'alertStrip',
         'eventPill', 'groupBar', 'hoverCard', 'aimBanner', 'alertBanner', 'slowMoBanner', 'advisorPill',
         'lanHudBadge', 'doctrineWrap', 'battleRoster', 'pingWheel', 'arenaHud', 'arenaLiveCaption', 'glContextBanner',
+        'anchorStudioCard', 'audienceConsoleDrawer', 'audiencePollCard', 'audienceShowRecap',
+        'audienceTauntBubble', 'audienceVipToast', 'broadcastChannelTicker', 'broadcastDanmakuLayer',
+        'broadcastHypeVignette', 'broadcastSpotlight', 'broadcastVsIntro', 'broadcastWinBar',
+        'arenaAudioPrompt', 'arenaPowerBar', 'comboToast', 'dramaBanner',
       ]) {
         const el = document.getElementById(id);
         if (el) el.hidden = true;
@@ -516,7 +520,7 @@ export function createLobbyShell(app) {
       if (spec.showcase) { showcaseKind = spec.showcase; manualShowcase = true; }
       const curFac = (lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0])?.faction === 'enemy' ? 'enemy' : 'player';
       const activeMode = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
-      renderDoctrinePicker(curFac, !!GAME_MODES[activeMode]?.campaign);
+      renderDoctrinePicker(curFac, !!GAME_MODES[activeMode]?.campaign || !!GAME_MODES[activeMode]?.rift);
     }
     const mutParam = parseMutatorsParam(params.get('mut'));
     if (mutParam.length) {

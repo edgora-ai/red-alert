@@ -26,6 +26,7 @@ import {
 } from './arenaHudRenderer.js';
 
 const SPEEDS = [0.5, 1, 2, 4];
+const MAX_SYNC_FASTFORWARD_TICKS = 900;
 
 export function createArenaController(app) {
   const { game } = app;
@@ -518,15 +519,20 @@ export function createArenaController(app) {
     for (const entry of sync.commandLog || []) enqueueCommand(entry);
 
     const syncTick = Number(sync.tick) || 0;
-    while (w.tickCount < syncTick) {
+    const fastEnd = Math.min(syncTick, w.tickCount + MAX_SYNC_FASTFORWARD_TICKS);
+    while (w.tickCount < fastEnd) {
       applyCommandsForTick(w, w.tickCount);
       builtMatch.tick();
     }
-    applyCommandsForTick(w, syncTick);
+    if (w.tickCount === syncTick) {
+      applyCommandsForTick(w, syncTick);
+      if (sync.hash !== undefined) syncOk = (computeWorldHash(w) === sync.hash);
+    } else if (sync.hash !== undefined) {
+      serverHashAtTick.set(syncTick, sync.hash);
+    }
 
     targetTick = syncTick;
     tickAccum = 0;
-    if (sync.hash !== undefined) syncOk = (computeWorldHash(w) === sync.hash);
     serverPaused = !!sync.paused;
     serverSpeed = Number(sync.speed) || 1;
     effectiveSpeed = Number(sync.effectiveSpeed) || serverSpeed;
@@ -578,7 +584,7 @@ export function createArenaController(app) {
     anchorStudio.setBaseUrl(lastBaseUrl);
     anchorStudio.setActive(!localHumanSide);
     broadcastAtmosphere.setActive(!localHumanSide);
-    if (!localHumanSide && (builtMatch?.world?.tickCount || 0) < 18 * TICK_RATE) {
+    if (!localHumanSide && syncTick < 18 * TICK_RATE) {
       broadcastAtmosphere.showMatchIntro({
         matchId: sync.matchId,
         map: sync.config?.map,
@@ -660,14 +666,15 @@ export function createArenaController(app) {
       const paceMul = inSlowMo
         ? 1.0
         : draining
-          ? 1.2
-          : behind > 45 ? 10
-            : behind > 18 ? 4
-              : behind > cushion + 4 ? 1.65
-                : behind > cushion ? 1.08
-                  : behind === cushion ? 1.0
-                    : 0.84;
-      const stepCap = inSlowMo ? 2 : (behind > 45 ? 60 : 18);
+          ? (behind > 300 ? 300 : behind > 45 ? 10 : 1.2)
+          : behind > 300 ? 300
+            : behind > 45 ? 10
+              : behind > 18 ? 4
+                : behind > cushion + 4 ? 1.65
+                  : behind > cushion ? 1.08
+                    : behind === cushion ? 1.0
+                      : 0.84;
+      const stepCap = inSlowMo ? 2 : (behind > 300 ? 180 : behind > 45 ? 60 : 18);
       tickAccum += dt * TICK_RATE * playSpeed * paceMul;
       let steps = Math.min(behind, Math.min(stepCap, Math.floor(tickAccum)));
       if (steps > 0) {
@@ -937,6 +944,7 @@ export function createArenaController(app) {
     get matchId() { return matchId; },
     get seatSide() { return seatSide; },
     get syncOk() { return syncOk; },
+    get targetTick() { return targetTick; },
     joinMatch,
     joinLiveChannel,
     stepFrame,

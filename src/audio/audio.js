@@ -71,6 +71,8 @@ export class Sound {
     // V54 真实 CC0 实录音效母带采样池（零延迟缓存 + 无头环境平滑降级程序化分层）
     this.sfxCache = new Map();
     this.sfxLoading = new Map();
+    this._activeSfx = 0;
+    this._synthVoices = [];
     this.lastCam = null;
     this.eventRegistry = createRedAlertAudioRegistry();
   }
@@ -969,6 +971,7 @@ export class Sound {
       this.ctx = null;
     }
     this._activeSfx = 0;
+    this._synthVoices = [];
   }
 
 

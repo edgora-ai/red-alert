@@ -739,13 +739,45 @@ export function jingle(snd, win) {
   }
 }
 
-// ---------- 合成器原语 ----------
+// ---------- 合成器原语（商业级最旧声部抢占复音池 MAX=32，豁免音乐/语音/生态总线，防百单位团战爆音与漏声） ----------
+const MAX_SYNTH_SFX = 32;
+
+function isSynthExemptBus(snd, out) {
+  return !!out && (out === snd.musicBus || out === snd.arpOut || out === snd.voiceBus || out === snd.ambienceBus);
+}
+
+function claimSynthVoiceSlot(snd, ctx, node, gainNode, startAt, endAt) {
+  const pool = (snd._synthVoices ||= []);
+  const now = ctx.currentTime || 0;
+  for (let i = pool.length - 1; i >= 0; i--) {
+    if (pool[i].endAt <= now) pool.splice(i, 1);
+  }
+  while (pool.length >= MAX_SYNTH_SFX) {
+    const oldest = pool.shift();
+    try {
+      oldest.gain?.gain?.setValueAtTime?.(0.0001, now);
+      oldest.node?.stop?.(Math.max(now, oldest.startAt));
+      oldest.node?.disconnect?.();
+    } catch { /* already stopped */ }
+  }
+  const entry = { node, gain: gainNode, startAt, endAt };
+  pool.push(entry);
+  node.onended = () => {
+    const idx = pool.indexOf(entry);
+    if (idx >= 0) pool.splice(idx, 1);
+  };
+}
+
 export function tone(snd, { freq, dur, type = 'sine', gain = 0.1, slideTo = null, delay = 0, out = null, lp = null, vary = true }) {
   const ctx = snd.ctx;
-  if (!ctx) return;
+  if (!ctx) return false;
+  const targetOut = out || snd.sfxBus;
+  const exempt = isSynthExemptBus(snd, targetOut);
   const t0 = ctx.currentTime + Math.max(0, delay);
+  const endAt = t0 + dur + 0.08;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
+  if (!exempt) claimSynthVoiceSlot(snd, ctx, osc, g, t0, endAt);
   osc.type = type;
   if (vary) freq *= 0.94 + Math.random() * 0.12;
   osc.frequency.setValueAtTime(Math.max(20, freq), t0);
@@ -759,14 +791,18 @@ export function tone(snd, { freq, dur, type = 'sine', gain = 0.1, slideTo = null
     f.type = 'lowpass'; f.frequency.value = lp;
     osc.connect(f); node = f;
   }
-  node.connect(g).connect(out || snd.sfxBus);
-  osc.start(t0); osc.stop(t0 + dur + 0.08);
+  node.connect(g).connect(targetOut);
+  osc.start(t0); osc.stop(endAt);
+  return true;
 }
 
 export function noise(snd, { dur, type = 'lowpass', freq = 800, freqEnd = null, gain = 0.15, delay = 0, out = null, pink = false }) {
   const ctx = snd.ctx;
-  if (!ctx) return;
+  if (!ctx) return false;
+  const targetOut = out || snd.sfxBus;
+  const exempt = isSynthExemptBus(snd, targetOut);
   const t0 = ctx.currentTime + Math.max(0, delay);
+  const endAt = t0 + dur + 0.05;
   const src = ctx.createBufferSource();
   src.buffer = (pink && snd.pinkBuf) ? snd.pinkBuf : snd.noiseBuf;
   src.loop = true;
@@ -777,11 +813,13 @@ export function noise(snd, { dur, type = 'lowpass', freq = 800, freqEnd = null, 
   if (freqEnd) filter.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + dur);
   filter.Q.value = type === 'bandpass' ? 1.1 : 0.8;
   const g = ctx.createGain();
+  if (!exempt) claimSynthVoiceSlot(snd, ctx, src, g, t0, endAt);
   g.gain.setValueAtTime(0, t0);
   g.gain.linearRampToValueAtTime(gain * (0.85 + Math.random() * 0.3), t0 + dur * 0.12);
   g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
-  src.connect(filter).connect(g).connect(out || snd.sfxBus);
-  src.start(t0); src.stop(t0 + dur + 0.05);
+  src.connect(filter).connect(g).connect(targetOut);
+  src.start(t0); src.stop(endAt);
+  return true;
 }
 
 export function thump(snd, f0, dur, vol, out, delay = 0) {
