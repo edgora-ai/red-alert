@@ -46,6 +46,9 @@ const unitFiles = listFiles('test', name => name.endsWith('.mjs') && !isExcluded
 const acceptanceFiles = [
   ...listFiles('src/tests/acceptance', name => name.endsWith('.test.mjs')),
   ...listFiles('server/tests/acceptance', name => name.endsWith('.test.mjs')),
+  ...listFiles('packages/tests/acceptance', name => name.endsWith('.test.mjs')),
+  ...listFiles('games/tests/acceptance', name => name.endsWith('.test.mjs')),
+  ...listFiles('apps/tests/acceptance', name => name.endsWith('.test.mjs')),
 ];
 
 const acceptanceOnly = process.argv.includes('--acceptance-only');

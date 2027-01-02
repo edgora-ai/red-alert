@@ -1,0 +1,282 @@
+metamodel: 2
+
+kernel:
+  name: platform_layer
+  purpose: 跨游戏可复用平台核心契约与移动 UI 基础设施：定义 GameCartridge 与 ArenaGameAdapter 正式接口、校验玩家指令防越权白名单，并提供与具体游戏解耦的 Android 返回键弹窗栈与冷却技能条组件。
+  non_goals:
+    - 不允许反向依赖任何具体游戏卡带（games/）、渠道壳（apps/）、演播室服务端（server/）或红警业务代码
+    - 除显式 3D 工具桶 platform-core/render3d.js 外，其余平台模块绝不引入 vendor/three
+    - 不持有任何持久化数据库或远程网络状态
+  status: draft
+  date: "2027-01-02"
+  guard: [platform-core/cartridgeContract.js, platform-core/arenaAdapterContract.js]
+
+scenario:
+  S1:
+    title: 注册并校验新游戏卡带与 Arena 适配器契约
+    def: 游戏作者通过 defineGameCartridge 与 defineArenaAdapter 声明隔离卡带，平台校验器拒绝越权指令后生成只读契约实例
+    actor: game_author
+    steps: [defineGameCartridge, validateGameCartridge, defineArenaAdapter]
+    outcome: 合法卡带进入全局注册表并可被多游戏 Arena 托管，含服务端特权指令的非法卡带在注册期即被阻断
+    examples: [E1, E2, E3]
+    source: code
+    at: [platform-core/cartridgeContract.js:1, platform-core/arenaAdapterContract.js:1]
+
+  S2:
+    title: 移动端共享返回键栈与技能冷却栏驱动
+    def: 任意移动端游戏壳挂载 createMobileModalStack 与 createMobilePowerBar，统一接管返回键分层关闭、自动暂停恢复与冷却态渲染
+    actor: mobile_shell
+    steps: [handleMobileBack, renderMobilePowerBar]
+    outcome: 返回键优先关闭弹窗/抽屉并在最后一层自动暂停或恢复，冷却中技能按钮禁用且不触发误触
+    examples: [E4, E5]
+    source: code
+    at: [platform-ui/mobileModalStack.js:1, platform-ui/mobilePowerBar.js:1]
+
+module:
+  platform_core:
+    def: 无头跨游戏契约与引擎导出桶（GameCartridge、ArenaGameAdapter、ModePlugin 导出及显式 3D 工具桶）
+    kind: kernel
+    paths: [platform-core/]
+    depends_on: []
+    why: 平台与游戏卡带之间唯一受控契约边界，保证多款 RTS 零侵入复用
+    source: code
+    at: [platform-core/cartridgeContract.js:1, platform-core/arenaAdapterContract.js:1]
+
+  platform_ui:
+    def: 游戏无关的移动端通用壳 UI 控件（返回键弹窗栈、技能冷却栏）
+    kind: kernel
+    paths: [platform-ui/]
+    depends_on: []
+    why: 将可跨游戏复用的触控/返回键交互从红警 mobileShell 下沉为纯平台组件
+    source: code
+    at: [platform-ui/mobileModalStack.js:1, platform-ui/mobilePowerBar.js:1]
+
+value:
+  CartridgeId:
+    term: 游戏卡带标识
+    def: 小写字母与连字符组成的唯一游戏卡带编号（如 red-alert、star-rift、dune-rts）
+    base: string
+    anchor: platform-core/cartridgeContract.js::validateGameCartridge
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+object:
+  GameCartridge:
+    term: 游戏卡带契约
+    def: 描述一款独立游戏元数据、支持模式/地图、玩家合法指令白名单与战局工厂的冻结契约对象
+    module: platform_core
+    key: id
+    props:
+      id: {type: CartridgeId, immutable: true}
+      title: string
+      version: string
+    persisted: false
+    anchor: platform-core/cartridgeContract.js::defineGameCartridge
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  ArenaAdapter:
+    term: 竞技场游戏适配器
+    def: 向权威 Arena 平台暴露建房、迷雾观测、指令执行、确定性哈希与目录查询的冻结适配器对象
+    module: platform_core
+    key: gameId
+    props:
+      gameId: {type: CartridgeId, immutable: true}
+      tickRate: int
+    persisted: false
+    anchor: platform-core/arenaAdapterContract.js::defineArenaAdapter
+    source: code
+    at: [platform-core/arenaAdapterContract.js:1]
+
+  MobileModalState:
+    term: 移动端弹窗返回栈状态
+    def: 追踪由 Android 返回键触发的暂停态与阻断浮层集合的无游戏依赖控制器状态
+    module: platform_ui
+    key: pausedByBack
+    props:
+      pausedByBack: bool
+    persisted: false
+    anchor: platform-ui/mobileModalStack.js::createMobileModalStack
+    source: code
+    at: [platform-ui/mobileModalStack.js:1]
+
+role:
+  game_author:
+    def: 接入平台契约定义与校验游戏卡带的开发者或卡带模块
+    kind: human
+    anchor: platform-core/cartridgeContract.js::defineGameCartridge
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  mobile_shell:
+    def: 挂载移动端返回键栈与技能冷却栏的外部客户端壳
+    kind: external
+    anchor: platform-ui/mobileModalStack.js::createMobileModalStack
+    source: code
+    at: [platform-ui/mobileModalStack.js:1]
+
+action:
+  defineGameCartridge:
+    term: 定义游戏卡带
+    def: 校验并冻结一份 GameCartridge 契约对象
+    module: platform_core
+    kind: mutate
+    on: [GameCartridge]
+    creates: [GameCartridge]
+    requires: [I1]
+    actors: [game_author]
+    anchor: platform-core/cartridgeContract.js::defineGameCartridge
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  validateGameCartridge:
+    term: 校验游戏卡带
+    def: 只读校验游戏卡带字段完整性与玩家指令白名单安全性
+    module: platform_core
+    kind: read
+    on: [GameCartridge]
+    requires: [I1]
+    actors: [game_author]
+    anchor: platform-core/cartridgeContract.js::validateGameCartridge
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  defineArenaAdapter:
+    term: 定义竞技场适配器
+    def: 校验并冻结一份面向多游戏 Arena 宿主的 ArenaAdapter 契约
+    module: platform_core
+    kind: mutate
+    on: [ArenaAdapter]
+    creates: [ArenaAdapter]
+    actors: [game_author]
+    anchor: platform-core/arenaAdapterContract.js::defineArenaAdapter
+    source: code
+    at: [platform-core/arenaAdapterContract.js:1]
+
+  handleMobileBack:
+    term: 处理移动端返回键
+    def: 按优先级逐层关闭移动端对话框、浮层、建造抽屉与设置并协调自动暂停/恢复
+    module: platform_ui
+    kind: orchestrate
+    on: [MobileModalState]
+    actors: [mobile_shell]
+    anchor: platform-ui/mobileModalStack.js::createMobileModalStack
+    source: code
+    at: [platform-ui/mobileModalStack.js:1]
+
+  renderMobilePowerBar:
+    term: 渲染技能冷却栏
+    def: 按纯数据描述符渲染移动端技能冷却胶囊条并路由点击与冷却提示事件
+    module: platform_ui
+    kind: read
+    on: [MobileModalState]
+    actors: [mobile_shell]
+    anchor: platform-ui/mobilePowerBar.js::createMobilePowerBar
+    source: code
+    at: [platform-ui/mobilePowerBar.js:1]
+
+rule:
+  I1:
+    def: 玩家指令白名单防越权：allowedPlayerCommands 必须非空，且严禁暴露 audienceDrop、audienceMutator、audienceSupport、suddenDeath、onboardBonus 等服务端特权指令
+    kind: guard
+    on: [GameCartridge]
+    enforced_by: [platform-core/cartridgeContract.js::validateGameCartridge]
+    why: 从平台契约层根除玩家或外部 Agent 伪造系统特权指令的越权风险
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+failure:
+  F1:
+    during: [defineGameCartridge, validateGameCartridge]
+    cause: rejected
+    rule: I1
+    response: fail
+    user_sees: 抛出明确契约错误，阻止非法卡带注册到平台
+    error: platform-core/cartridgeContract.js::validateGameCartridge
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+contract:
+  cartridge_contract_api:
+    def: 暴露给所有游戏卡带与注册表的 GameCartridge / ArenaAdapter 契约定义与校验库
+    kind: lib
+    exposes: [defineGameCartridge, validateGameCartridge, defineArenaAdapter]
+    spec: platform-core/cartridgeContract.js
+    compat: additive
+    consumers: [game_cartridges, live_arena]
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  mobile_ui_api:
+    def: 暴露给浏览器/Android 壳复用的移动端返回键栈与技能冷却栏组件库
+    kind: lib
+    exposes: [handleMobileBack, renderMobilePowerBar]
+    spec: platform-ui/mobileModalStack.js
+    compat: additive
+    consumers: [rts_core, channel_apps]
+    source: code
+    at: [platform-ui/mobileModalStack.js:1]
+
+quality:
+  N1:
+    target: [cartridge_contract_api, mobile_ui_api]
+    metric: 单向平台纯净度与体积预算
+    threshold: packages/ 零游戏/服务端依赖，除 render3d.js 外零 Three.js，静态产物体积 <= 32 KB
+    measured_by: [platform-core/cartridgeContract.js]
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+example:
+  E1:
+    given: 一份包含合法玩家指令集的自定义游戏卡带配置
+    when: defineGameCartridge
+    then: 返回冻结的 GameCartridge 实例并通过契约校验
+    verifies: [I1]
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  E2:
+    given: 一份在 allowedPlayerCommands 中误暴露 audienceDrop 的卡带配置
+    when: validateGameCartridge
+    then: 触发 I1 校验失败并拒绝注册
+    outcome: rejected
+    verifies: [I1]
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+  E3:
+    given: 合法的自定义 RTS Arena 适配器配置
+    when: defineArenaAdapter
+    then: 返回冻结的 ArenaAdapter 对象并保留 tickRate 与标准方法
+    source: code
+    at: [platform-core/arenaAdapterContract.js:1]
+
+  E4:
+    given: 移动端对局进行中用户连续触发返回键打开设置、打开科技树并逐层返回
+    when: handleMobileBack
+    then: 逐层关闭科技树与设置并在阻断浮层清空后自动恢复对局
+    source: code
+    at: [platform-ui/mobileModalStack.js:1]
+
+  E5:
+    given: 含冷却中与就绪两类胶囊描述符的技能栏列表
+    when: renderMobilePowerBar
+    then: 冷却胶囊标记 aria-disabled 且分别路由 onCoolingTap 与 onActivate
+    source: code
+    at: [platform-ui/mobilePowerBar.js:1]
+
+  E6:
+    given: 一份仅含合法玩家指令集的游戏卡带对象
+    when: validateGameCartridge
+    then: 原样返回已通过校验的卡带对象且不抛出任何异常
+    verifies: [I1]
+    source: code
+    at: [platform-core/cartridgeContract.js:1]
+
+dimensions:
+  K4: {na: 平台契约与移动 UI 均为无持久化状态机工具原语，房间状态机归属 live_arena}
+  K7: {na: 纯同步内存契约与单线程 DOM 控件，无并发事务}
+  K10: {na: 零外部网络或第三方服务依赖}
+
+check:
+  view: compact

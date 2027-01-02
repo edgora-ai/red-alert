@@ -1,0 +1,353 @@
+metamodel: 2
+
+kernel:
+  name: game_cartridges
+  purpose: 严格隔离的多游戏卡带注册层：分别封装《未来战争·红警》《星渊裂隙》《沙丘：香料边境》三款独立卡带与 Arena 适配器，并通过唯一注册中心 GAME_REGISTRY 向演播室与各渠道壳暴露调度契约。
+  non_goals:
+    - 严禁任意两款游戏卡带（red-alert / star-rift / dune-rts）之间互相直接引用
+    - 严禁独立非红警系卡带（如 dune-rts）引用红警业务仿真、数据或渲染目录
+    - 不包含 HTTP/WS/MCP 服务器或浏览器主壳页面（分别归属 live_arena 与 channel_apps）
+  status: draft
+  date: "2027-01-02"
+  guard: [registry.js]
+
+scenario:
+  S1:
+    title: 多游戏卡带统一发现与按 ID 安全调度
+    def: 演播室宿主或 Web 启动台通过 GAME_REGISTRY 枚举已注册卡带并按 gameId 解析对应卡带与适配器
+    actor: arena_host
+    steps: [listGameCartridges, getGameCartridge]
+    outcome: 返回全部 3 款合法卡带清单，未知卡带返回 null 而非越界加载
+    examples: [E1, E2]
+    source: code
+    at: [registry.js:1]
+
+  S2:
+    title: 三款隔离卡带各自执行确定性对局与白名单指令
+    def: 红警、星渊裂隙与独立沙丘卡带各自按所属适配器初始化对局、观测迷雾并校验指令白名单
+    actor: arena_host
+    steps: [runRedAlertCartridge, runStarRiftCartridge, runDuneCartridge]
+    outcome: 每款游戏在自身规则与指令域内确定性演进，非法或跨游戏指令被拦截
+    examples: [E3, E4, E5]
+    source: code
+    at: [red-alert/cartridge.js:1, star-rift/cartridge.js:1, dune-rts/cartridge.js:1]
+
+module:
+  red_alert:
+    def: 经典红警 RTS 卡带与 Arena 适配器
+    kind: branch
+    paths: [red-alert/]
+    depends_on: []
+    why: 与其他游戏卡带严格物理隔离，禁止互引
+    source: code
+    at: [red-alert/cartridge.js:1]
+
+  star_rift:
+    def: 星渊裂隙英雄机甲占点竞技卡带与 Arena 适配器
+    kind: branch
+    paths: [star-rift/]
+    depends_on: []
+    why: 通过 ModePlugin 与红警核心仿真解耦，拥有独立指令白名单与 DemoBot
+    source: code
+    at: [star-rift/cartridge.js:1]
+
+  dune_rts:
+    def: 零红警依赖的独立沙丘 3D RTS 卡带与 Arena 适配器
+    kind: branch
+    paths: [dune-rts/]
+    depends_on: []
+    why: 验证平台底座跨题材复用，零红警代码耦合
+    source: code
+    at: [dune-rts/cartridge.js:1]
+
+  registry:
+    def: 全平台唯一游戏卡带注册与分发中心
+    kind: kernel
+    paths: [registry.js]
+    depends_on: [red_alert, star_rift, dune_rts]
+    why: 演播室与渠道应用唯一允许依赖的卡带导出入口
+    source: code
+    at: [registry.js:1]
+
+object:
+  CartridgeCatalog:
+    term: 卡带注册目录
+    def: 维护全平台已校验游戏卡带索引的唯一只读注册表
+    module: registry
+    key: id
+    props:
+      id: string
+      title: string
+    persisted: false
+    anchor: registry.js::GAME_REGISTRY
+    source: code
+    at: [registry.js:1]
+
+  RedAlertSession:
+    term: 红警卡带对局实例
+    def: 红警卡带适配器创建的权威 RTS 对局上下文
+    module: red_alert
+    key: gameId
+    props:
+      gameId: string
+    persisted: false
+    anchor: red-alert/cartridge.js::RED_ALERT_CARTRIDGE
+    source: code
+    at: [red-alert/cartridge.js:1]
+
+  StarRiftSession:
+    term: 星渊卡带对局实例
+    def: 星渊裂隙卡带适配器创建的星核占点对局上下文
+    module: star_rift
+    key: gameId
+    props:
+      gameId: string
+    persisted: false
+    anchor: star-rift/cartridge.js::STAR_RIFT_CARTRIDGE
+    source: code
+    at: [star-rift/cartridge.js:1]
+
+  DuneSession:
+    term: 沙丘卡带对局实例
+    def: 沙丘香料边境独立卡带创建的零红警对局上下文
+    module: dune_rts
+    key: gameId
+    props:
+      gameId: string
+    persisted: false
+    anchor: dune-rts/cartridge.js::DUNE_RTS_CARTRIDGE
+    source: code
+    at: [dune-rts/cartridge.js:1]
+
+role:
+  arena_host:
+    def: 托管多游戏房间并调用卡带适配器的权威 Arena 系统
+    kind: external
+    anchor: registry.js::getGameCartridge
+    source: code
+    at: [registry.js:1]
+
+  web_launcher:
+    def: 渲染多游戏启动卡片的外部前端渠道壳
+    kind: external
+    anchor: registry.js::listGameCartridges
+    source: code
+    at: [registry.js:1]
+
+dependency:
+  platform_contracts_dep:
+    def: 调用 platform_layer 的卡带与适配器契约定义库
+    kind: service
+    provided_by: platform_layer.cartridge_contract_api
+    port: [registry.js]
+    assumes: [纯同步契约冻结与白名单校验]
+    replaceable: hard
+    source: code
+    at: [registry.js:1]
+
+  rts_sim_dep:
+    def: 调用 rts_core 确定性仿真内核（仅红警与星渊卡带使用）
+    kind: service
+    provided_by: rts_core.sim_kernel_api
+    port: [red-alert/]
+    assumes: [30Hz 确定性锁步与迷雾观测]
+    replaceable: hard
+    source: code
+    at: [red-alert/cartridge.js:1]
+
+action:
+  listGameCartridges:
+    term: 枚举已注册卡带
+    def: 枚举所有已注册游戏卡带的公开摘要元数据
+    module: registry
+    kind: read
+    on: [CartridgeCatalog]
+    actors: [arena_host, web_launcher]
+    calls: [platform_contracts_dep]
+    anchor: registry.js::listGameCartridges
+    source: code
+    at: [registry.js:1]
+
+  getGameCartridge:
+    term: 查找游戏卡带
+    def: 按 gameId 查找并返回已校验的游戏卡带契约
+    module: registry
+    kind: read
+    on: [CartridgeCatalog]
+    requires: [I1]
+    actors: [arena_host, web_launcher]
+    calls: [platform_contracts_dep]
+    anchor: registry.js::getGameCartridge
+    source: code
+    at: [registry.js:1]
+
+  runRedAlertCartridge:
+    term: 运行红警卡带
+    def: 通过红警 Arena 适配器建房、观测与执行标准红警指令
+    module: red_alert
+    kind: orchestrate
+    on: [RedAlertSession]
+    actors: [arena_host]
+    calls: [rts_sim_dep]
+    anchor: red-alert/cartridge.js::RED_ALERT_ARENA_ADAPTER
+    source: code
+    at: [red-alert/cartridge.js:1]
+
+  runStarRiftCartridge:
+    term: 运行星渊裂隙卡带
+    def: 通过星渊裂隙适配器建房、观测星核状态并执行英雄折跃/力场/裂变指令
+    module: star_rift
+    kind: orchestrate
+    on: [StarRiftSession]
+    requires: [I2]
+    actors: [arena_host]
+    anchor: star-rift/cartridge.js::STAR_RIFT_ARENA_ADAPTER
+    source: code
+    at: [star-rift/cartridge.js:1]
+
+  runDuneCartridge:
+    term: 运行沙丘卡带
+    def: 通过沙丘适配器在零红警依赖下建房、采矿、训练单位并校验白名单指令
+    module: dune_rts
+    kind: orchestrate
+    on: [DuneSession]
+    requires: [I3]
+    actors: [arena_host]
+    anchor: dune-rts/cartridge.js::DUNE_ARENA_ADAPTER
+    source: code
+    at: [dune-rts/cartridge.js:1]
+
+rule:
+  I1:
+    def: 注册卡带必合法：GAME_REGISTRY 仅接收通过 validateGameCartridge 校验的唯一 ID 卡带
+    kind: guard
+    on: [CartridgeCatalog]
+    enforced_by: [registry.js::GAME_REGISTRY]
+    why: 保证多游戏注册表不存在非法或重复卡带
+    source: code
+    at: [registry.js:1]
+
+  I2:
+    def: 星渊指令域隔离：星渊卡带仅允许 STAR_RIFT_ALLOWED_COMMANDS 内指令，拒绝 audienceDrop 等越权命令
+    kind: guard
+    on: [StarRiftSession]
+    enforced_by: [star-rift/cartridge.js::STAR_RIFT_ALLOWED_COMMANDS]
+    why: 防止星渊竞技场遭受非法指令注入
+    source: code
+    at: [star-rift/cartridge.js:1]
+
+  I3:
+    def: 沙丘指令域与代码隔离：沙丘卡带零红警依赖且仅允许 DUNE_ALLOWED_COMMANDS 内指令
+    kind: guard
+    on: [DuneSession]
+    enforced_by: [dune-rts/cartridge.js::DUNE_ALLOWED_COMMANDS]
+    why: 证明独立 RTS 卡带在平台层完全隔离运行
+    source: code
+    at: [dune-rts/cartridge.js:1]
+
+failure:
+  F1:
+    during: [listGameCartridges, getGameCartridge]
+    cause: invalid
+    dependency: platform_contracts_dep
+    response: fail
+    user_sees: 未知卡带返回 null 或抛出契约校验错误
+    error: registry.js::getGameCartridge
+    source: code
+    at: [registry.js:1]
+
+  F2:
+    during: [runRedAlertCartridge]
+    cause: invalid
+    dependency: rts_sim_dep
+    response: fail
+    user_sees: 非法参数或指令返回 ok=false 与错误说明
+    error: red-alert/cartridge.js::RED_ALERT_ARENA_ADAPTER
+    source: code
+    at: [red-alert/cartridge.js:1]
+
+  F3:
+    during: [runStarRiftCartridge]
+    cause: rejected
+    rule: I2
+    response: fail
+    user_sees: 非星渊白名单指令返回 ok=false
+    error: star-rift/cartridge.js::STAR_RIFT_ARENA_ADAPTER
+    source: code
+    at: [star-rift/cartridge.js:1]
+
+  F4:
+    during: [runDuneCartridge]
+    cause: rejected
+    rule: I3
+    response: fail
+    user_sees: 非沙丘白名单指令返回 ok=false
+    error: dune-rts/cartridge.js::DUNE_ARENA_ADAPTER
+    source: code
+    at: [dune-rts/cartridge.js:1]
+
+contract:
+  cartridge_registry_api:
+    def: 暴露给 live_arena 与 channel_apps 的唯一多游戏卡带发现、查找与适配器运行接口
+    kind: lib
+    exposes: [listGameCartridges, getGameCartridge, runRedAlertCartridge, runStarRiftCartridge, runDuneCartridge]
+    spec: registry.js
+    compat: additive
+    consumers: [live_arena, channel_apps]
+    source: code
+    at: [registry.js:1]
+
+quality:
+  N1:
+    target: [cartridge_registry_api]
+    metric: 跨游戏卡带零互引隔离
+    threshold: 任意 games/<A> 零引用 games/<B>，dune-rts 零红警 L3/L4 依赖
+    measured_by: [registry.js]
+    source: code
+    at: [registry.js:1]
+
+example:
+  E1:
+    given: 平台完成初始化加载注册表
+    when: listGameCartridges
+    then: 返回包含 red-alert、star-rift、dune-rts 的三款卡带摘要
+    source: code
+    at: [registry.js:1]
+
+  E2:
+    given: 宿主按 id 查询已注册卡带与未知卡带
+    when: getGameCartridge
+    then: 已知 id 返回合法冻结卡带，未知 id 返回 null
+    verifies: [I1]
+    source: code
+    at: [registry.js:1]
+
+  E3:
+    given: 红警适配器以固定种子创建双人遭遇战
+    when: runRedAlertCartridge
+    then: 生成确定性 WorldHash 并可观测当前方经济与视野
+    source: code
+    at: [red-alert/cartridge.js:1]
+
+  E4:
+    given: 星渊裂隙适配器创建星核占点对局并提交折跃指令与非法 audienceDrop
+    when: runStarRiftCartridge
+    then: 折跃执行成功、audienceDrop 被 I2 拒绝且返回星核坐标观测
+    verifies: [I2]
+    source: code
+    at: [star-rift/cartridge.js:1]
+
+  E5:
+    given: 沙丘适配器创建阿拉基斯对局并提交 train sonic_tank 与非法红警 produce 指令
+    when: runDuneCartridge
+    then: 沙丘单位训练执行成功、红警指令被 I3 拒绝且返回确定性哈希
+    verifies: [I3]
+    source: code
+    at: [dune-rts/cartridge.js:1]
+
+dimensions:
+  K4: {na: 卡带层仅封装无状态注册与适配器绑定，房间状态机归属 live_arena}
+  K7: {na: 确定性单步仿真与纯只读注册表无并发事务}
+
+check:
+  view: compact

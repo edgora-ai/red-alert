@@ -18,7 +18,15 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Architecture Guardrails (ARCH-1..15) & Kernel Acceptance Tests
+      - name: Setup Python 3.12 (for 5-System Kernel-Map Gate)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 5-System Kernel-Map Strict Alignment Gate
+        run: npm run kernel:check
+
+      - name: Architecture Guardrails (ARCH-1..16) & 5-System Kernel Acceptance Tests
         run: npm run test:arch
 
       - name: Full Unit & Integration Test Suite

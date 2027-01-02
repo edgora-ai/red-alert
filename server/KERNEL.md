@@ -1,7 +1,7 @@
 # 系统内核：live_arena
 
 > **由 `kernel.yaml` 生成（内核元模型 v2），不要手改。** 改内核就改 `kernel.yaml`，再运行 `python3 .kernel-map/bin/kernel_model.py render --write`。
-> **状态：** 草案 · 2026-12-31 · 元素 59 · 待决问题 0 · 未经人确认 0
+> **状态：** 草案 · 2026-12-31 · 元素 61 · 待决问题 0 · 未经人确认 0
 > **给 AI：** 紧凑版：每一行都是硬约束，用编号引用；肉体可自由实现，其余只能提议修改；代码要和锚点配对。
 
 ## 0. 维度
@@ -89,7 +89,7 @@ _（无）_
 
 | 动作 | 做什么 | 作用于 | 效果 | 前置 | 调用 | 模块 | 锚点 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `createArenaRoom()` | 初始化权威对战房间、导播与观众状态，并委托 rts_core 创建确定性战局 | ArenaRoom | 创建 ArenaRoom | — | rts_sim_dep | arena | `arena/arenaManager.mjs::createArenaManager` |
+| `createArenaRoom()` | 初始化权威对战房间、导播与观众状态，并按 gameId 委托游戏卡带注册表与确定性仿真内核建房 | ArenaRoom | 创建 ArenaRoom | — | rts_sim_dep, cartridge_registry_dep | arena | `arena/arenaManager.mjs::createArenaManager` |
 | `startArenaRoom()` | 将房间从等待态切换为运行态并启动权威推演心跳 | ArenaRoom | RoomStatus: waiting→running | — | — | arena | `arena/arenaManager.mjs::createArenaManager` |
 | `submitAgentTurn()` | 校验席位令牌后将外部 Agent 动作转发至 rts_core 并记录思维流 | ArenaRoom | [路由] | I1 | rts_sim_dep | arena | `arena/arenaManager.mjs::createArenaManager` |
 | `endArenaRoom()` | 标记房间完赛，触发观众押宝结算、赛季 ELO 写入与高光章节归档 | ArenaRoom, SeasonLeaderboard | RoomStatus: running→ended；改 ArenaRoom.winner, SeasonLeaderboard.totalMatches | — | — | arena | `arena/arenaAudience.mjs::settleRoomAudienceOnMatchEnd` |
@@ -150,6 +150,7 @@ _（无）_
 | F3 | ingestViewerChat | unavailable（bili_live_ws） | retry：指数退避自动重连，手动桥接 Webhook 仍可正常写入 | — | B站直播弹幕连接短暂重连中，演播控台与观战不受影响 | `live/biliLiveConnector.mjs::createBiliLiveConnector` |
 | F4 | ingestViewerChat | rejected（违反 I2） | fail | — | 恶意弹幕被静默丢弃并计入 blockedInjectionCount | `shared/anchorGuardrails.mjs::inspectViewerChat` |
 | F5 | createArenaRoom, submitAgentTurn | invalid（rts_sim_dep） | fail | — | 返回明确 400 JSON 错误，不崩溃 HTTP/WS 进程 | `agentServer.mjs::createAgentArenaServer` |
+| F6 | createArenaRoom | invalid（cartridge_registry_dep） | fail | — | 未知或非竞技场游戏卡带返回 400 JSON 错误 | `arena/arenaGameHost.mjs::resolveArenaCartridge` |
 
 ## 4. 承诺：对外承诺了什么（不可逆）
 
@@ -166,6 +167,7 @@ _（无）_
 | 依赖 | 用途 | 我们的假设 | 端口（只许在这里用） | 包 | 失效时 | 可替换 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `rts_sim_dep` | 调用 rts_core 系统的确定性战局与 Agent 协议库 | 纯确定性无 DOM 依赖；同输入产生一致哈希 | `arena/` | — | F5 | 困难 |
+| `cartridge_registry_dep` | 调用 game_cartridges 注册表解析多游戏卡带与适配器（red-alert / star-rift / dune-rts） | 按 gameId 返回合法冻结卡带与 ArenaAdapter | `arena/` | — | F6 | 困难 |
 | `anchor_llm` | 可插拔外部大模型接口（OpenAI 兼容 / DeepSeek / Qwen / Anthropic / Gemini / 本地 Ollama） | 支持 JSON 或 SSE 3 行流式输出；超时 7.5s 内返回 | `anchor/` | — | F1 | 容易 |
 | `cosyvoice_tts` | 局域网 .12 Fun-CosyVoice3-0.5B 情感神经语音服务（故障自动降级至 Edge-TTS / macOS Say） | 局域网 HTTP 低延迟合成 WAV；连续失败自动熔断降级 | `arena/` | — | F2 | 容易 |
 | `bili_live_ws` | B站直播间原生二进制 WebSocket 弹幕流（zlib/brotli 拆包） | 标准 16 字节包头二进制帧；断线指数退避重连 | `live/` | — | F3 | 容易 |

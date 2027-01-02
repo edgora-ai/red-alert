@@ -244,12 +244,12 @@ role:
 action:
   createArenaRoom:
     term: 创建权威房间
-    def: 初始化权威对战房间、导播与观众状态，并委托 rts_core 创建确定性战局
+    def: 初始化权威对战房间、导播与观众状态，并按 gameId 委托游戏卡带注册表与确定性仿真内核建房
     module: arena
     on: [ArenaRoom]
     creates: [ArenaRoom]
     actors: [external_agent, showrunner]
-    calls: [rts_sim_dep]
+    calls: [rts_sim_dep, cartridge_registry_dep]
     atomic: true
     idempotent_by: none
     anchor: arena/arenaManager.mjs::createArenaManager
@@ -433,6 +433,16 @@ dependency:
     source: code
     at: [arena/arenaManager.mjs:1]
 
+  cartridge_registry_dep:
+    def: 调用 game_cartridges 注册表解析多游戏卡带与适配器（red-alert / star-rift / dune-rts）
+    kind: service
+    provided_by: game_cartridges.cartridge_registry_api
+    port: [arena/]
+    assumes: [按 gameId 返回合法冻结卡带与 ArenaAdapter]
+    replaceable: hard
+    source: code
+    at: [arena/arenaGameHost.mjs:1]
+
   anchor_llm:
     def: 可插拔外部大模型接口（OpenAI 兼容 / DeepSeek / Qwen / Anthropic / Gemini / 本地 Ollama）
     kind: model
@@ -515,6 +525,16 @@ failure:
     error: agentServer.mjs::createAgentArenaServer
     source: code
     at: [agentServer.mjs:1]
+
+  F6:
+    during: [createArenaRoom]
+    cause: invalid
+    dependency: cartridge_registry_dep
+    response: fail
+    user_sees: 未知或非竞技场游戏卡带返回 400 JSON 错误
+    error: arena/arenaGameHost.mjs::resolveArenaCartridge
+    source: code
+    at: [arena/arenaGameHost.mjs:1]
 
 contract:
   arena_http_api:
