@@ -131,7 +131,7 @@ export class Renderer {
     this.scene.add(this.hemi);
     this.scene.add(new THREE.AmbientLight(0x3a434e, 0.15));
     this.fill = new THREE.DirectionalLight(0xbcd0e2, 0.34);
-    this.scene.add(this.fill);
+    if (!this.quality.mobileOptimized && !this.lowfx) this.scene.add(this.fill);
     this.rim = new THREE.DirectionalLight(0xa4c0d8, 0.46);
     this.scene.add(this.rim);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.55);
@@ -182,7 +182,7 @@ export class Renderer {
 
     // Fixed permanently-visible PointLight pool (intensity=0 when idle) so Three.js NUM_POINT_LIGHTS
     // NEVER changes mid-combat — eliminates hundreds of blocking Metal/WebGL shader recompilations.
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < ((this.quality.mobileOptimized || this.lowfx) ? 2 : 4); i++) {
       const l = new THREE.PointLight(0xffaa55, 0, 14, 1.8);
       l.position.set(0, -100, 0);
       l.userData = { active: false, ttl: 0 };

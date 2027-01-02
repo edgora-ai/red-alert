@@ -104,7 +104,7 @@ test('战地油料弹药堆：对称布设、点射引爆、0.2s 连锁殉爆、
   const trap = wAi.addBuilding('neutral', 'fuel_depot', 48, 48);
   wAi.addUnit('player', 'rifle', 47.2, 48.5);
   wAi.addUnit('player', 'rifle', 49.4, 48.5);
-  const aiTank = wAi.addUnit('enemy', 'tyrant', 42.5, 48.5);
+  const aiTank = wAi.addUnit('enemy', 'tyrant', 43.6, 48.5); // sight 6 spots both rifles (<=5.8) while staying outside 3.6 blast radius
   ai.decisionN = 4;
   ai.tryDetonateFuelTrap();
   assert.equal(aiTank.order?.type, 'attack', 'Normal AI assigns shooter to attack fuel trap');
