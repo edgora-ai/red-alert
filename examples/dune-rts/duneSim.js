@@ -42,10 +42,11 @@ const DUNE_SPATIAL_HOOKS = {
 function createDuneCommands() {
   return createCommandRegistry({
     move(w, side, cmd) {
+      if (!Array.isArray(cmd?.ids) || !cmd.ids.length || !Number.isFinite(cmd.x) || !Number.isFinite(cmd.y)) return false;
       const tx = clamp(cmd.x, 1, w.w - 2);
       const ty = clamp(cmd.y, 1, w.h - 2);
       let moved = false;
-      const ids = Array.isArray(cmd.ids) ? cmd.ids : [];
+      const ids = cmd.ids;
       for (let i = 0; i < ids.length; i++) {
         const u = w.entities.get(ids[i]);
         if (!u || u.dead || u.kind !== 'unit' || u.side !== side) continue;
@@ -64,6 +65,7 @@ function createDuneCommands() {
     },
 
     attack(w, side, cmd) {
+      if (!Array.isArray(cmd?.ids) || !cmd.ids.length) return false;
       const target = w.entities.get(cmd.targetId);
       if (!target || target.dead || !w.hostile(side, target.side)) return false;
       let ok = false;
@@ -114,6 +116,7 @@ function createDuneCommands() {
     },
 
     deploy_thumper(w, side, cmd) {
+      if (!Number.isFinite(cmd?.x) || !Number.isFinite(cmd?.y)) return false;
       const cost = 80;
       if ((w.credits[side] || 0) < cost) return false;
       const tx = Math.floor(clamp(cmd.x, 2, w.w - 3));
