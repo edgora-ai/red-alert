@@ -332,7 +332,7 @@ export class World {
       this.events.push({ type: 'promote', x: u.x, y: u.y, level: u.level, unitType: u.type, side: u.side });
       if (u.side === this.humanSide) {
         const rank = u.level >= 2 ? 'Lv3 精英王牌' : `老兵（Lv${u.level + 1}）`;
-        this.messages.push({ side: 'player', text: `★ ${UNITS[u.type].name} 晋升为 ${rank}！`, ttl: 150 });
+        this.messages.push({ side: u.side, text: `★ ${UNITS[u.type].name} 晋升为 ${rank}！`, ttl: 150 });
       }
       onUnitPromoted(this, u);
     }
@@ -386,7 +386,7 @@ export class World {
     if (this.tickCount - (this.lastAlarmTick ?? -999) < 110) return;
     this.lastAlarmTick = this.tickCount;
     const isBase = target.kind === 'building';
-    this.messages.push({ side: 'player', text: isBase ? '警告：基地遭到攻击！' : '警告：我方部队遭到攻击！', ttl: 120 });
+    this.messages.push({ side: target.side, text: isBase ? '警告：基地遭到攻击！' : '警告：我方部队遭到攻击！', ttl: 120 });
     this.events.push({ type: 'underAttack', isBase, x: target.x, y: target.y });
   }
 
@@ -722,7 +722,7 @@ export class World {
       this.setPath(u, best.x, best.y);
       if (u.side === this.humanSide && this.tickCount - (this.repairTipTick ?? -9999) > 1800) {
         this.repairTipTick = this.tickCount;
-        this.messages.push({ side: 'player', text: `🔧 ${def.name}残血，已自动返回修理厂（战斗指令可随时打断）`, ttl: 150 });
+        this.messages.push({ side: u.side, text: `🔧 ${def.name}残血，已自动返回修理厂（战斗指令可随时打断）`, ttl: 150 });
       }
     }
     // 到达修理厂、被战斗/其它指令打断或已回血则立刻解除自动标记（杜绝 autoRepair 永久卡死锁死自修）
