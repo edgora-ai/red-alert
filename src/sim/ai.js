@@ -213,7 +213,16 @@ export class Commander {
     const w = this.world, s = this.side;
     const placing = w.sides[s].placing;
     if (placing) {
-      if (!w.issueCommand(s, { type: 'placeNearBase' }) && this.bi > 0) this.bi--;
+      if (w.issueCommand(s, { type: 'placeNearBase' })) {
+        this._placeFailN = 0;
+      } else {
+        this._placeFailN = (this._placeFailN || 0) + 1;
+        if (this.bi > 0) this.bi--;
+        if (this._placeFailN >= 5) {
+          this._placeFailN = 0;
+          w.issueCommand(s, { type: 'cancelPlace' });
+        }
+      }
       return;
     }
     const yard = w.buildingsOf(s).find(b => isCommandHub(b));

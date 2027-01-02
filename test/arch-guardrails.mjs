@@ -517,12 +517,15 @@ test('ARCH-9: Playable 2nd 3D RTS (examples/dune-rts/) exercises full 5-layer st
         || spec.includes('src/engine/')
         || spec.includes('src/platform/')
         || spec.includes('src/net/')
+        || spec.includes('packages/platform-core/')
+        || spec.includes('packages/platform-ui/')
         || spec.includes('vendor/three');
-      assert.equal(allowed, true, `${full} illegally imports "${spec}" (only ./ siblings, vendor Three.js, or pure engine/platform/net layers allowed)`);
+      assert.equal(allowed, true, `${full} illegally imports "${spec}" (only ./ siblings, vendor Three.js, or pure platform/engine/net layers allowed)`);
     }
   }
   const duneClientImports = extractImports(fs.readFileSync('examples/dune-rts/duneClient.js', 'utf8'));
   assert.ok(duneClientImports.some(i => i.includes('src/platform/')), 'duneClient.js must exercise L0 src/platform/');
+  assert.ok(duneClientImports.some(i => i.includes('packages/platform-ui/')), 'duneClient.js must exercise reusable packages/platform-ui/');
   assert.ok(duneClientImports.some(i => i.includes('src/net/p2pClient.js')), 'duneClient.js must exercise L0/L1 src/net/p2pClient.js');
   const dune3dImports = extractImports(fs.readFileSync('examples/dune-rts/duneRenderer3d.js', 'utf8'));
   assert.ok(dune3dImports.some(i => i.includes('src/engine/render3d/')), 'duneRenderer3d.js must exercise L2 src/engine/render3d/');

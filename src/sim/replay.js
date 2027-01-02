@@ -32,10 +32,11 @@ function formatClock(ticks) {
 export function attachReplayRecorder(match, config = {}, { seedCommands = null, seedTakeovers = null } = {}) {
   const w = match.world;
   const modeKey = config.modeKey || resolveModeKey(w.mode);
-  const seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, name, personality }) => ({
+  const seats = w.seats.map(({ side, slot, role, difficulty, faction, team, color, spawn, name, personality }) => ({
     slot, role, difficulty, faction, team, color, spawn,
     ...(name ? { name } : {}),
     ...(personality ? { personality } : {}),
+    ...(w.subFaction?.[side]?.id ? { doctrine: w.subFaction[side].id } : {}),
   }));
   const cfg = {
     seed: config.seed ?? w.seed ?? 2333,

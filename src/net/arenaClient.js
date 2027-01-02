@@ -49,6 +49,11 @@ export class ArenaClient {
     return this.request('/api/arena/health', { timeoutMs: 2500 });
   }
 
+  async listGames() {
+    const data = await this.request('/api/arena/games', { timeoutMs: 3000 });
+    return data.games || [];
+  }
+
   async listMatches() {
     const data = await this.request('/api/arena/matches', { timeoutMs: 3000 });
     return data.matches || [];
