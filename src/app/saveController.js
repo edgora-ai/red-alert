@@ -50,13 +50,14 @@ export function createSaveController(app) {
   function syncLobbyFromSnapshot(restored) {
     if (typeof document === 'undefined' || !restored) return;
     const meta = restored.meta || {};
-    const modeKey = restored.modeKey || meta.modeKey || 'classic';
-    const missionId = restored.mission || meta.missionId || null;
-    const mapKey = restored.map || meta.mapType || null;
+    const modeKey = restored.modeKey || restored.world?.modeKey || meta.modeKey || 'classic';
+    const missionId = restored.mission || restored.world?.campaignState?.missionId || meta.missionId || null;
+    const mapKey = restored.map || restored.world?.mapType || meta.mapType || null;
     for (const b of document.querySelectorAll('.mode-btn')) {
       const on = b.dataset.mode === modeKey;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
+      if (on && b.closest('#moreModes')) document.getElementById('moreModes')?.setAttribute('open', '');
     }
     if (missionId) {
       for (const b of document.querySelectorAll('.mission-btn')) {

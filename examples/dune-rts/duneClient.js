@@ -29,12 +29,15 @@ import {
 } from '../../src/engine/simCore.js';
 import {
   DUNE_TILES,
+  DUNE_UNITS,
   createDuneIndicatorRegistry,
   createDuneTetherRegistry,
   createDuneAlertRegistry,
   createDuneAudioRegistry,
   DUNE_MANUAL_SCHEMA,
 } from './duneData.js';
+import { createMobilePowerBar } from '../../packages/platform-ui/mobilePowerBar.js';
+import { createMobileModalStack } from '../../packages/platform-ui/mobileModalStack.js';
 import { createDuneMatch, DUNE_TICK_RATE } from './duneSim.js';
 import { DuneRenderer3D } from './duneRenderer3d.js';
 
@@ -504,7 +507,144 @@ function renderWorld(dt = 0.016, forceHud = false) {
   renderer3d.render(dt, { selection, dragBox: dragScreen, paused });
   renderDuneMinimap();
   hudPanels.updateAll(hudCtx, forceHud ? 0 : frameTick++);
+  syncDuneMobilePowerBar();
 }
+
+// Reusable Platform-UI integration (`packages/platform-ui/`):
+// Proves genuine cross-game reuse of mobilePowerBar + mobileModalStack across Red Alert AND Dune RTS.
+const dunePowerBar = createMobilePowerBar(document.getElementById('duneMobilePowerBar'), {
+  onActivate(id) {
+    unlockAudio();
+    if (replayPlayer) return;
+    if (id === 'thumper') {
+      thumperMode = !thumperMode;
+      document.getElementById('btnThumper')?.classList.toggle('active', thumperMode);
+      syncDuneMobilePowerBar();
+      return;
+    }
+    if (id === 'recall') {
+      world.issueCommand('atreides', { type: 'recall_crawlers' });
+      return;
+    }
+    world.issueCommand('atreides', { type: 'train', unitType: id });
+  },
+});
+
+function syncDuneMobilePowerBar() {
+  const cr = Math.floor(world.credits?.atreides || 0);
+  dunePowerBar.render([
+    { id: 'spice_crawler', icon: '⛏', lbl: `$${DUNE_UNITS.spice_crawler.cost}`, cls: cr < DUNE_UNITS.spice_crawler.cost ? 'cooling' : 'ready', cooling: cr < DUNE_UNITS.spice_crawler.cost },
+    { id: 'sand_trooper', icon: '🪖', lbl: `$${DUNE_UNITS.sand_trooper.cost}`, cls: cr < DUNE_UNITS.sand_trooper.cost ? 'cooling' : 'ready', cooling: cr < DUNE_UNITS.sand_trooper.cost },
+    { id: 'sonic_tank', icon: '🛡', lbl: `$${DUNE_UNITS.sonic_tank.cost}`, cls: cr < DUNE_UNITS.sonic_tank.cost ? 'cooling' : 'ready', cooling: cr < DUNE_UNITS.sonic_tank.cost },
+    { id: 'ornithopter', icon: '✈', lbl: `$${DUNE_UNITS.ornithopter.cost}`, cls: cr < DUNE_UNITS.ornithopter.cost ? 'cooling' : 'ready', cooling: cr < DUNE_UNITS.ornithopter.cost },
+    { id: 'thumper', icon: '📡', lbl: thumperMode ? 'AIM' : '$80', cls: thumperMode ? 'active' : (cr < 80 ? 'cooling' : 'ready'), cooling: !thumperMode && cr < 80 },
+    { id: 'recall', icon: '↩', lbl: 'Recall', cls: 'ready', cooling: false },
+  ]);
+}
+
+const duneModalStack = createMobileModalStack({
+  settingsId: 'duneSettings',
+  blockingOverlayIds: [],
+  dismissibleOverlayIds: [],
+  isMatchActive: () => true,
+  isMatchEnded: () => Boolean(world.winner),
+  canPauseMatch: () => true,
+  isPaused: () => paused,
+  setPaused: v => { paused = Boolean(v); },
+  onCancelActiveMode: () => {
+    if (thumperMode) {
+      thumperMode = false;
+      document.getElementById('btnThumper')?.classList.remove('active');
+      syncDuneMobilePowerBar();
+      return true;
+    }
+    if (selection.size) {
+      selection.clear();
+      return true;
+    }
+    return false;
+  },
+});
+document.getElementById('duneResumeBtn')?.addEventListener('click', () => duneModalStack.closeSettings());
+document.getElementById('duneFogBtnMob')?.addEventListener('click', () => {
+  revealFog = !revealFog;
+  renderer3d.revealFog = revealFog;
+  storage.setJson('prefs', { revealFog });
+});
+document.getElementById('duneRecallBtnMob')?.addEventListener('click', () => {
+  world.issueCommand('atreides', { type: 'recall_crawlers' });
+  duneModalStack.closeSettings();
+});
+window.__onAndroidBack = () => duneModalStack.handleBack();
+window.__onAndroidLifecycle = state => {
+  if (state === 'pause') paused = true;
+};
+
+// Mobile touch gestures on Dune 3D canvas (1-finger drag pan, 2-finger pinch zoom, tap select/command)
+let touchState = null;
+const onTouchStart = e => {
+  if (!canvas || !renderer3d) return;
+  unlockAudio();
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    touchState = { mode: 'one', x0: t.clientX, y0: t.clientY, lx: t.clientX, ly: t.clientY, moved: false };
+  } else if (e.touches.length >= 2) {
+    const [a, b] = [e.touches[0], e.touches[1]];
+    touchState = { mode: 'pinch', dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) };
+  }
+};
+const onTouchMove = e => {
+  if (!touchState || !renderer3d) return;
+  e.preventDefault();
+  const bounds = { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 };
+  if (touchState.mode === 'one' && e.touches.length === 1) {
+    const t = e.touches[0];
+    const dx = t.clientX - touchState.lx;
+    const dy = t.clientY - touchState.ly;
+    if (Math.hypot(t.clientX - touchState.x0, t.clientY - touchState.y0) > 10) touchState.moved = true;
+    if (touchState.moved) renderer3d.camCtrl.panByScreenDelta(dx, dy, 0.05, bounds);
+    touchState.lx = t.clientX;
+    touchState.ly = t.clientY;
+  } else if (e.touches.length >= 2) {
+    const [a, b] = [e.touches[0], e.touches[1]];
+    const d = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+    if (touchState.mode === 'pinch' && touchState.dist > 1) {
+      renderer3d.camCtrl.zoomBy((touchState.dist - d) * 0.06);
+    }
+    touchState = { mode: 'pinch', dist: d };
+  }
+};
+const onTouchEnd = e => {
+  if (!touchState || !renderer3d) return;
+  if (touchState.mode === 'one' && !touchState.moved && e.changedTouches.length) {
+    const t = e.changedTouches[0];
+    const pt = renderer3d.screenToWorld(t.clientX, t.clientY);
+    if (pt) {
+      if (thumperMode) {
+        world.issueCommand('atreides', { type: 'deploy_thumper', x: pt.x, y: pt.y });
+        thumperMode = false;
+        document.getElementById('btnThumper')?.classList.remove('active');
+      } else {
+        const picked = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, { maxDist: 1.8 });
+        if (picked && picked.side === 'atreides' && picked.kind === 'unit') {
+          selection.clear();
+          selection.add(picked.id);
+        } else if (selection.size) {
+          if (picked && picked.side !== 'atreides') {
+            world.issueCommand('atreides', { type: 'attack', ids: [...selection], targetId: picked.id });
+          } else {
+            world.issueCommand('atreides', { type: 'move', ids: [...selection], x: pt.x, y: pt.y, attackMove: true });
+          }
+        }
+      }
+    }
+  }
+  touchState = null;
+};
+canvas?.addEventListener('touchstart', onTouchStart, { passive: false });
+canvas?.addEventListener('touchmove', onTouchMove, { passive: false });
+canvas?.addEventListener('touchend', onTouchEnd, { passive: false });
 
 const stepper = createFixedStepAccumulator({ tickRate: DUNE_TICK_RATE, maxSubSteps: 6 });
 let lastTs = performance.now();
@@ -546,6 +686,10 @@ window.addEventListener('beforeunload', () => {
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('blur', onBlur);
   window.removeEventListener('resize', onResize);
+  canvas?.removeEventListener('touchstart', onTouchStart);
+  canvas?.removeEventListener('touchmove', onTouchMove);
+  canvas?.removeEventListener('touchend', onTouchEnd);
+  dunePowerBar.destroy();
   for (const off of busUnsubs) off();
   minimapCore.destroy();
   hudPanels.disposeAll(hudCtx);
@@ -562,6 +706,8 @@ window.__dune = {
   get hudPanels() { return hudPanels; },
   get storage() { return storage; },
   get qualityTier() { return qualityTier; },
+  get mobilePowerBar() { return dunePowerBar; },
+  get mobileModalStack() { return duneModalStack; },
   setRevealFog: v => { revealFog = !!v; renderer3d.revealFog = revealFog; },
   setPaused: v => { paused = !!v; },
   selection,

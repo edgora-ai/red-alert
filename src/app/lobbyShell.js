@@ -304,7 +304,7 @@ export function createLobbyShell(app) {
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     }
-    renderDoctrinePicker(faction, !!mode.campaign);
+    renderDoctrinePicker(faction, !!mode.campaign || !!mode.rift);
     if (!manualShowcase) {
       const missionCraft = {
         first_contact: 'titan', bridge_hold: 'prism', obsidian_core: 'titan',

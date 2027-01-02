@@ -83,6 +83,7 @@ function copyDuneStandaloneBundle(root, dist) {
     ['src/net', 'src/net'],
     ['src/engine', 'src/engine'],
     ['packages/platform-core', 'packages/platform-core'],
+    ['packages/platform-ui', 'packages/platform-ui'],
     ['vendor/three.module.min.js', 'vendor/three.module.min.js'],
     ['vendor/three-addons', 'vendor/three-addons'],
   ];
@@ -117,7 +118,7 @@ export function buildDist({ root = ROOT, dist = null, game = 'red-alert', quiet 
     copyRedAlertOrRiftBundle(root, outDist, profile);
   }
 
-  // 计算确定性内容哈希并写入 Service Worker 缓存版本号
+  // 计算确定性内容哈希并向 Service Worker 注入完整离线预缓存清单（覆盖全部 JS/CSS/语音/音效/贴图）
   const files = walkFiles(outDist);
   const hash = createHash('sha256');
   const byDir = {};
@@ -136,8 +137,21 @@ export function buildDist({ root = ROOT, dist = null, game = 'red-alert', quiet 
   const swPath = join(outDist, 'sw.js');
   if (existsSync(swPath)) {
     const swPrefix = gameId === 'red-alert' ? 'future-war' : gameId;
-    const swSrc = readFileSync(swPath, 'utf8').replace("'future-war-dev'", `'${swPrefix}-${buildHash}'`);
+    const precacheUrls = [
+      './',
+      ...files
+        .map(full => relative(outDist, full).replace(/\\/g, '/'))
+        .filter(rel => rel !== 'sw.js' && rel !== 'build-info.json')
+        .map(rel => `./${rel}`),
+    ];
+    const prevBytes = readFileSync(swPath).length;
+    const swSrc = readFileSync(swPath, 'utf8')
+      .replace("'future-war-dev'", `'${swPrefix}-${buildHash}'`)
+      .replace(/const PRECACHE_ASSETS = \[[\s\S]*?\];/, `const PRECACHE_ASSETS = ${JSON.stringify(precacheUrls)};`);
     writeFileSync(swPath, swSrc);
+    const nextBytes = Buffer.byteLength(swSrc, 'utf8');
+    totalBytes += (nextBytes - prevBytes);
+    byDir['(root)'] = (byDir['(root)'] ?? 0) + (nextBytes - prevBytes);
   }
 
   // 自动审计 1：体积预算

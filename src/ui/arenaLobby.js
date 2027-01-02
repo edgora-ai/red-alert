@@ -39,6 +39,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   const tabApi = document.getElementById('arenaTabApi');
   const roomsPane = document.getElementById('arenaRoomsPane');
   const apiPane = document.getElementById('arenaApiPane');
+  const gameSel = document.getElementById('arenaGameSel');
   const mapSel = document.getElementById('arenaMapSel');
   const modeSel = document.getElementById('arenaModeSel');
   const speedSel = document.getElementById('arenaSpeedSel');
@@ -182,28 +183,30 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     listEl.innerHTML = matches.map(m => {
       const mName = esc(MAP_LABELS[m.map]?.[en ? 1 : 0] || m.map);
       const modeName = esc(MODE_LABELS[m.modeKey]?.[en ? 1 : 0] || m.modeKey);
+      const gameBadge = m.gameId && m.gameId !== 'red-alert' ? `[${esc(m.gameId)}] ` : '';
       const statusLbl = m.status === 'ended'
         ? (en ? `Ended (${m.winner || 'draw'})` : `已结束（${m.winner || '平局'}）`)
         : m.status === 'running'
-          ? (m.paused ? (en ? 'Paused' : '暂停中') : `${m.speed}× · ${m.timeSec}s`)
+          ? (m.paused ? (en ? 'Paused' : '暂停中') : `${m.speed}× · ${m.timeSec ?? 0}s`)
           : (en ? 'Waiting' : '等待开战');
       const seatChips = (m.seats || []).map(s => {
         const hex = PAINTS[s.color]?.color || '#4da3ff';
         const icon = s.controller === 'human' ? '👤' : s.controller === 'ai' ? '⚙' : '🤖';
-        const st = s.controller === 'agent' && !s.joined ? (en ? 'open' : '空位') : `${s.units}u`;
+        const st = s.controller === 'agent' && !s.joined ? (en ? 'open' : '空位') : `${s.units ?? 0}u`;
         return `<span class="arena-mini-seat" style="--seat-col:${hex}">${icon} ${esc(s.agentName || s.side)} (${st})</span>`;
       }).join('');
       const humanSeat = (m.seats || []).find(s => s.controller === 'human');
       const hasOpenAgent = (m.seats || []).some(s => s.controller === 'agent' && !s.joined);
       const mutIcons = m.mutators?.length ? ` ${formatMutatorIcons(m.mutators)}` : '';
+      const isExternalCartridge = m.gameId && m.gameId !== 'red-alert' && m.gameId !== 'star-rift';
       return `<div class="arena-match-card">`
         + `<div class="am-info">`
-        + `<div><b>[${esc(m.id)}] ${modeName} · ${mName}${esc(mutIcons)}</b> <span class="am-status">${esc(statusLbl)}</span></div>`
+        + `<div><b>${gameBadge}[${esc(m.id)}] ${modeName} · ${mName}${esc(mutIcons)}</b> <span class="am-status">${esc(statusLbl)}</span></div>`
         + `<div class="am-seats">${seatChips}</div>`
         + `</div>`
         + `<div class="am-actions">`
-        + (humanSeat ? `<button type="button" class="am-play" data-play="${esc(m.id)}" data-seat="${esc(humanSeat.side)}">${en ? '⚔ Play' : '⚔ 参战'}</button>` : '')
-        + `<button type="button" class="am-watch" data-watch="${esc(m.id)}">${en ? '👁 Spectate 3D' : '👁 3D 观战'}</button>`
+        + (humanSeat && !isExternalCartridge ? `<button type="button" class="am-play" data-play="${esc(m.id)}" data-seat="${esc(humanSeat.side)}">${en ? '⚔ Play' : '⚔ 参战'}</button>` : '')
+        + (!isExternalCartridge ? `<button type="button" class="am-watch" data-watch="${esc(m.id)}">${en ? '👁 Spectate 3D' : '👁 3D 观战'}</button>` : `<a class="am-watch" href="examples/dune-rts/index.html" target="_blank" rel="noopener">${en ? '🏜 Open Dune' : '🏜 打开沙丘'}</a>`)
         + (hasOpenAgent ? `<button type="button" class="am-bot" data-bot="${esc(m.id)}">${en ? '+ Demo Bot' : '+ 示例Bot'}</button>` : '')
         + (m.status === 'waiting' ? `<button type="button" class="am-start" data-start="${esc(m.id)}">${en ? '▶ Start' : '▶ 开始'}</button>` : '')
         + `</div></div>`;
@@ -255,7 +258,17 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     try {
       await client.health();
       online = true;
-      matches = await client.listMatches();
+      const [fetchedMatches, fetchedGames] = await Promise.all([
+        client.listMatches(),
+        client.listGames().catch(() => []),
+      ]);
+      matches = fetchedMatches;
+      if (gameSel && Array.isArray(fetchedGames) && fetchedGames.length) {
+        const cur = gameSel.value || 'red-alert';
+        const en = isEn();
+        gameSel.innerHTML = fetchedGames.map(g => `<option value="${esc(g.id)}">${esc(en ? (g.titleEn || g.id) : (g.title || g.id))}</option>`).join('');
+        if (fetchedGames.some(g => g.id === cur)) gameSel.value = cur;
+      }
       if (!selectedMatchId && matches[0]) selectedMatchId = matches[0].id;
     } catch {
       online = false;
@@ -278,10 +291,12 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     const useDemoBots = demoBotsChk ? !!demoBotsChk.checked : true;
     try {
       setMsg(en ? 'Creating Arena match…' : '正在创建 Agent 对战房间…');
+      const reqGameId = gameSel?.value || 'red-alert';
       const created = await client.createMatch({
+        gameId: reqGameId,
         preset,
         map: mapSel?.value || 'standard',
-        modeKey: modeSel?.value || 'classic',
+        modeKey: reqGameId === 'star-rift' ? 'rift' : (modeSel?.value || 'classic'),
         speed: Number(speedSel?.value || '1'),
         demoBots: useDemoBots,
         autoStart: useDemoBots || preset === 'agent_vs_ai',
@@ -291,7 +306,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
       selectedMatchId = created.id;
       await refreshMatches();
       const humanSeat = created.seats?.find(s => s.controller === 'human');
-      if (useDemoBots) {
+      if (useDemoBots && reqGameId === 'red-alert') {
         // Immediate 1-click launch into 3D play or 3D spectator view!
         dialog?.close?.();
         onEnterMatch?.({

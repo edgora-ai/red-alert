@@ -34,7 +34,9 @@ export function escortRanged(ai) {
   ai.escortN = 4;
   const w = ai.world, s = ai.side;
   const isRanged = t => t.type === 'mlrs' || t.type === 'longsword';
-  const ranged = w.unitsOf(s).filter(u => u.order?.type === 'attackmove' && isRanged(u));
+  const ranged = w.unitsOf(s).filter(u => isRanged(u) && (
+    u.order?.type === 'attackmove' || (u.sieged && (!u.order || u.order.type === 'hold'))
+  ));
   if (!ranged.length) return;
   const melee = w.unitsOf(s).filter(u => u.order?.type === 'attackmove' && !isRanged(u) && !UNITS[u.type]?.fly);
   if (!melee.length) return;
@@ -45,12 +47,20 @@ export function escortRanged(ai) {
   const dx = base.x - cx, dy = base.y - cy;
   const len = Math.hypot(dx, dy) || 1;
   const px = cx + (dx / len) * 5, py = cy + (dy / len) * 5;
+  const foes = w.opponents(s, 'unit').concat(w.opponents(s, 'building'));
   for (const u of ranged) {
-    if (Math.hypot(u.x - px, u.y - py) < 3) {
+    const dPos = Math.hypot(u.x - px, u.y - py);
+    if (dPos < 3) {
       if (!u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
       continue;
     }
-    if (u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
+    // Keep sieged artillery firing if a hostile target is still in sieged range; otherwise undeploy & advance!
+    if (u.sieged) {
+      const wep = WEAPONS[u.weapon];
+      const maxR = (wep?.range || 10) + 3.5;
+      if (dPos < 9 && foes.some(f => Math.hypot(f.x - u.x, f.y - u.y) <= maxR)) continue;
+      w.issueCommand(s, { type: 'deploy', ids: [u.id] });
+    }
     w.issueCommand(s, { type: 'attackmove', ids: [u.id], x: px, y: py });
   }
 }

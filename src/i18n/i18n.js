@@ -1021,6 +1021,16 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('lanModeLbl'), enMode ? 'Mode' : '模式');
   setText(doc.getElementById('lanFundLbl'), enMode ? 'Funds' : '资金');
   setText(doc.getElementById('lanLimitLbl'), enMode ? 'Limit' : '时限');
+  setText(doc.getElementById('arenaGameLbl'), enMode ? 'Game' : '游戏');
+  const arenaGameSel = doc.getElementById('arenaGameSel');
+  if (arenaGameSel) {
+    const gameNames = enMode
+      ? { 'red-alert': 'Red Alert', 'star-rift': 'Star Rift', 'dune-rts': 'Dune Frontier' }
+      : { 'red-alert': '经典红警', 'star-rift': '星渊裂隙', 'dune-rts': '沙丘边境' };
+    for (const opt of arenaGameSel.options) {
+      if (gameNames[opt.value]) opt.textContent = gameNames[opt.value];
+    }
+  }
   setText(doc.getElementById('arenaMapLbl'), enMode ? 'Map' : '地图');
   setText(doc.getElementById('arenaModeLbl'), enMode ? 'Mode' : '模式');
   setText(doc.getElementById('arenaSpeedLbl'), enMode ? 'Speed' : '倍速');
