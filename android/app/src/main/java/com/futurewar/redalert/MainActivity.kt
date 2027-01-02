@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun extractDeepLinkQuery(src: Intent?): String {
         val uri = src?.data ?: return ""
-        val allowed = setOf("p2p", "lan", "ws", "seed", "mode", "map", "diff", "fund", "grace", "mut", "faction", "doctrine", "lang", "mission", "rival", "arena", "live", "seat", "arenaUrl")
+        val allowed = setOf("game", "p2p", "lan", "ws", "seed", "mode", "map", "diff", "fund", "grace", "mut", "faction", "doctrine", "lang", "mission", "rival", "arena", "live", "seat", "arenaUrl")
         val pairs = mutableListOf<String>()
         runCatching {
             for (k in uri.queryParameterNames) {

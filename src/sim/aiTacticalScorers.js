@@ -3,6 +3,7 @@
 
 import { UNITS, WEAPONS } from '../config.js';
 import { canCombatUnitScrap } from './tricks.js';
+import { isEntitySeenBySide } from './visibility.js';
 import {
   isCommandHub,
   isGarrisonBunker,
@@ -19,10 +20,10 @@ export const recentlyHit = (w, u, windowTicks = 45) => (u.flash || 0) > 0
 export const SHATTER_FINISHERS = new Set(['prism', 'sniper', 'aurora', 'titan', 'apoc', 'vanguard', 'volkov', 'mirage', 'tyrant']);
 export const HEAVY_SMOKE_UNITS = new Set(['cheetah', 'tyrant', 'prism', 'apoc', 'titan', 'mirage', 'aurora']);
 
-export function pickShatterFocusTarget(world, side, maxRange = 13) {
+export function pickShatterFocusTarget(world, side, maxRange = 13, { fairFog = false } = {}) {
   if (!world) return null;
   const shreddedFoes = world.opponents(side, 'unit')
-    .filter(e => !e.dead && (e.shred || 0) >= 2 && !UNITS[e.type]?.fly)
+    .filter(e => !e.dead && (e.shred || 0) >= 2 && !UNITS[e.type]?.fly && (!fairFog || isEntitySeenBySide(world, side, e)))
     .sort((a, b) => (b.shred - a.shred) || ((UNITS[b.type]?.cost || 0) - (UNITS[a.type]?.cost || 0)) || (a.hp - b.hp) || (a.id - b.id));
   if (!shreddedFoes.length) return null;
   const finishers = world.unitsOf(side).filter(u =>
@@ -121,11 +122,12 @@ export const AI_PERSONALITIES = {
 const PERSONALITY_LIST = [AI_PERSONALITIES.iron, AI_PERSONALITIES.guerrilla, AI_PERSONALITIES.tech, AI_PERSONALITIES.air];
 
 // V245: 普通/困难 AI 防空紧急拦截目标优先级评分器（基洛夫 > 空天航母 > 炮艇 > 无人机，零随机完全确定性）
-export function pickPriorityAirThreat(world, side, hubs, maxDist = 22) {
+export function pickPriorityAirThreat(world, side, hubs, maxDist = 22, { fairFog = false } = {}) {
   if (!world || !hubs?.length) return null;
   let best = null, bestScore = -Infinity;
   for (const u of world.opponents(side, 'unit')) {
     if (!u || u.dead || !UNITS[u.type]?.fly) continue;
+    if (fairFog && !isEntitySeenBySide(world, side, u)) continue;
     let minD = Infinity;
     for (const h of hubs) {
       const d = Math.hypot(u.x - h.x, u.y - h.y);

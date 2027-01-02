@@ -643,7 +643,9 @@ test('Android Round 5: Mobile tacticalPicker/doctrine, AudioFocus/interrupted an
   assert.match(kt, /MIXED_CONTENT_NEVER_ALLOW/);
   assert.match(kt, /ACTION_AUDIO_BECOMING_NOISY/);
   assert.match(kt, /mandatorySystemGestures/);
-  assert.match(manifest, /android:scheme="futurewar"/);
+  const gradle = readFileSync(join(ROOT, 'android/app/build.gradle.kts'), 'utf8');
+  assert.match(manifest, /android:scheme="\$\{deepLinkScheme\}"/);
+  assert.match(gradle, /manifestPlaceholders\["deepLinkScheme"\]\s*=\s*"futurewar"/);
   assert.match(manifest, /android:networkSecurityConfig="@xml\/network_security_config"/);
   assert.doesNotMatch(manifest, /usesCleartextTraffic="true"/);
 

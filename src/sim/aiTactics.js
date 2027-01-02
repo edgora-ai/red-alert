@@ -592,7 +592,8 @@ export function scavengeCombatWrecks(ai) {
 export function focusShreddedTargets(ai) {
   if ((ai.diff.incomeMul ?? 1) < 0.9) return;
   if ((ai.shatterFocusCd ?? 0) > 0) { ai.shatterFocusCd -= DECISION_INTERVAL; return; }
-  const plan = pickShatterFocusTarget(ai.world, ai.side, 13);
+  const fairFog = (ai.diff.incomeMul ?? 1) <= 1.05;
+  const plan = pickShatterFocusTarget(ai.world, ai.side, 13, { fairFog });
   if (!plan) return;
   if (ai.world.issueCommand(ai.side, { type: 'attack', ids: plan.attackers.map(u => u.id), targetId: plan.target.id })) {
     ai.shatterFocusCd = 30;
