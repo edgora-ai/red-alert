@@ -180,8 +180,9 @@ export function renderDebriefOverlay(ui, w, outcomeMeta = null) {
   const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
   ui.el.overlay.dataset.outcome = state;
   if (ui.el.overlayCrest) {
-    ui.el.overlayCrest.innerHTML = debriefCrestSvg(state);
-    ui.el.overlayCrest.className = `crest-${state}`;
+    const gilded = !w.observing && !w.replaying && (loadCareer().meritUnlocks || []).includes('sink_ace_skin');
+    ui.el.overlayCrest.innerHTML = debriefCrestSvg(state) + (gilded ? '<span class="crest-gilded-pip" aria-hidden="true">✦</span>' : '');
+    ui.el.overlayCrest.className = `crest-${state}${gilded ? ' crest-gilded' : ''}`;
   }
   if (ui.el.overlaySub) {
     ui.el.overlaySub.textContent = w.dailyChallenge

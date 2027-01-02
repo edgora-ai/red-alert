@@ -9,7 +9,7 @@ import {
 } from '../sim/talents.js';
 import {
   loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents,
-  unlockOrEquipKeystone, purchaseMeritUnlock,
+  unlockOrEquipKeystone, purchaseMeritUnlock, setFairMode,
   loadCampaignProfile, resetCampaignProfile,
   exportCommanderProfile, importCommanderProfile,
 } from '../meta/progression.js';
@@ -221,7 +221,24 @@ export function createCareerController(app) {
             `</button>`;
         }).join('') + `</div></div>`;
 
-      talEl.innerHTML = branchesHtml + keystonesHtml + sinksHtml;
+      const fairOn = !!c.fairMode;
+      const fairBarHtml = `<div class="ct-fair-bar"><button type="button" class="ct-fair-btn${fairOn ? ' active' : ''}" data-fair-toggle aria-pressed="${fairOn}">` +
+        `${fairOn
+          ? (en ? '⚖ FAIR PLAY: ON (Meta Talents & Keystones Disabled in Solo Matches)' : '⚖ 纯公平竞技：已开启（单人局自动禁用局外天赋与基石）')
+          : (en ? '⚖ Fair Play Mode: OFF (Click to disable Meta Talents without resetting)' : '⚖ 纯公平竞技模式：关（点此免重置禁用局外天赋与基石）')}` +
+        `</button></div>`;
+
+      talEl.innerHTML = fairBarHtml + branchesHtml + keystonesHtml + sinksHtml;
+      const fairBtn = talEl.querySelector('[data-fair-toggle]');
+      if (fairBtn) {
+        fairBtn.onclick = () => {
+          setFairMode(!c.fairMode);
+          app.sound?.unlock?.();
+          app.sound?.play?.({ type: 'select', silentVoice: true });
+          renderCareerDialog();
+          syncCareerBadge();
+        };
+      }
       for (const btn of talEl.querySelectorAll('.ct-node[data-talent]')) {
         btn.onclick = () => {
           const res = upgradeTalent(btn.dataset.talent);
@@ -290,7 +307,9 @@ export function createCareerController(app) {
     if (careerBadge) {
       const gilded = (c.meritUnlocks || []).includes('sink_ace_skin');
       careerBadge.classList.toggle('is-gilded', gilded);
-      careerBadge.textContent = (gilded ? '✨ ' : '') + dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
+      careerBadge.classList.toggle('is-fair-mode', !!c.fairMode);
+      const prefix = `${gilded ? '✨ ' : ''}${c.fairMode ? '⚖ ' : ''}`;
+      careerBadge.textContent = prefix + dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
     }
     syncPrologueSpotlight();
   }

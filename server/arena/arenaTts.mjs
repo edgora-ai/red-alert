@@ -1,6 +1,6 @@
 // Server-Side Multi-Backend Neural Broadcast Voice Synthesizer
 // Priority Cascade:
-//   1) Fun-CosyVoice3-0.5B GPU HTTP Server (e.g. COSYVOICE_URL=http://192.168.4.12:50000) — real human breathing, [laughter], emotion instruct!
+//   1) Fun-CosyVoice3-0.5B GPU HTTP Server (e.g. COSYVOICE_URL=http://127.0.0.1:50000) — real human breathing, [laughter], emotion instruct!
 //   2) Microsoft Edge Neural TTS (direct cached edge-tts binary)
 //   3) macOS `say` + `afconvert` -> browser WebSpeech fallback
 // In-memory LRU ring buffer, strict concurrency cap & zero shell injection via execFile.
@@ -24,7 +24,7 @@ const COSYVOICE_TIMEOUT_MS = 4200;
 const DEFAULT_COSYVOICE_URL = '';
 const SAFE_TTS_AUDIO_MIME_RE = /^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|flac|aiff)$/i;
 
-// Direct TCP HTTP/HTTPS helper immune to HTTP_PROXY/ALL_PROXY env vars for LAN GPU servers (e.g. 192.168.4.12:50000)
+// Direct TCP HTTP/HTTPS helper immune to HTTP_PROXY/ALL_PROXY env vars for local/LAN GPU servers (e.g. 127.0.0.1:50000)
 function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = 5000, maxBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     let parsed;
@@ -407,7 +407,7 @@ export function createArenaTtsService({
       if (synthFn) {
         result = await synthFn({ text: job.text, speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null, voice, rate: prosody.rate, volume: prosody.volume });
       } else if (enabled) {
-        // 1) Primary: Fun-CosyVoice3-0.5B GPU Server on LAN (e.g. 192.168.4.12:50000)
+        // 1) Primary: Fun-CosyVoice3-0.5B GPU Server when COSYVOICE_URL is configured
         if (cosyUrl && await ensureCosyReady()) {
           try {
             result = await synthViaCosyVoice(job.text, { speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null }, cosyUrl);

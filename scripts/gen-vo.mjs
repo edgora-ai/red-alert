@@ -3,9 +3,9 @@
 // 输出：assets/vo/{zh,en}/<id>.mp3（22050Hz 单声道 32kbps，高拟真真人声线 + 军用全息/步话机/重甲座舱三套 DSP 母带链）
 
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { VOICE_CLIPS, VOICE_LANGS } from '../src/audio/voiceCatalog.js';
 
@@ -13,8 +13,9 @@ const execFileAsync = promisify(execFile);
 
 const ROOT = resolve(import.meta.dirname, '..');
 const OUT_ROOT = join(ROOT, 'assets', 'vo');
-const FFMPEG = '/opt/homebrew/bin/ffmpeg';
-const UVX = process.env.UVX_BIN || '/Users/ahoo/.local/bin/uvx';
+const FFMPEG = process.env.FFMPEG_BIN || (existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg');
+const LOCAL_UVX = join(homedir(), '.local', 'bin', 'uvx');
+const UVX = process.env.UVX_BIN || (existsSync(LOCAL_UVX) ? LOCAL_UVX : 'uvx');
 
 // 真正人类戏剧表现力的神经声优阵容（彻底告别机械电子机器人腔！）
 const VOICE_CAST = {

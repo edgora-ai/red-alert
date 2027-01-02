@@ -425,9 +425,10 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   }
   const limitVal = (mission || mode.survival) ? 0 : lobby.limit;
   const careerSnap = dailyChallenge ? null : loadCareer();
-  const careerTalents = careerSnap?.talents || null;
+  const metaAllowed = !!(careerSnap && !careerSnap.fairMode);
+  const careerTalents = metaAllowed ? (careerSnap.talents || null) : null;
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
-  const talentMeta = careerSnap && (careerSnap.activeKeystone || careerSnap.meritUnlocks?.length)
+  const talentMeta = metaAllowed && (careerSnap.activeKeystone || careerSnap.meritUnlocks?.length)
     ? { keystone: careerSnap.activeKeystone, unlocks: careerSnap.meritUnlocks }
     : null;
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
