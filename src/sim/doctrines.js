@@ -7,6 +7,7 @@ import { DOCTRINE_PROTOCOLS, getDoctrineProtocol } from '../data/doctrineProtoco
 export { DOCTRINE_PROTOCOLS, getDoctrineProtocol };
 import { nearestOpen } from './pathfind.js';
 import { dist, clamp } from './util.js';
+import { isEntitySeenBySide, isStealthDetectedBySide } from './visibility.js';
 import { stampCrater, hasTechUplink } from './terrainOps.js';
 import { igniteForestAround } from './environment.js';
 import { clearGarrisonOccupants } from './garrison.js';
@@ -231,10 +232,7 @@ function resolveProtocolAnchor(world, side, tx, ty, preferEnemy = false) {
     let bestScore = -1;
     for (const f of foes) {
       if (f.dead) continue;
-      if (side === world.localSide && !world.noFog) {
-        const fx = Math.floor(f.x), fy = Math.floor(f.y);
-        if (!world.inBounds(fx, fy) || world.fog[world.idx(fx, fy)] !== 2) continue;
-      }
+      if (!world.noFog && !isEntitySeenBySide(world, side, f)) continue;
       let score = f.kind === 'building' ? 2 : 1.5;
       for (const o of foes) {
         if (!o.dead && o.id !== f.id && dist(f.x, f.y, o.x, o.y) <= 4.6) score += 1;
@@ -408,11 +406,13 @@ export function aiMaybeCastDoctrineProtocol(world, side, diff = 'normal', waveNo
   if (!check.ok) return false;
   const combat = world.unitsOf(side).filter(u => !u.dead && u.weapon);
   if (combat.length < 4) return false;
-  const foes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'));
-  const engaged = combat.find(u => foes.some(f => !f.dead && dist(u.x, u.y, f.x, f.y) <= 10));
+  const fairFog = diff !== 'hard';
+  const foes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'))
+    .filter(f => !f.dead && (fairFog ? isEntitySeenBySide(world, side, f) : isStealthDetectedBySide(world, f, side)));
+  const engaged = combat.find(u => foes.some(f => dist(u.x, u.y, f.x, f.y) <= 10));
   if (!engaged) return false;
   if (check.spec.id === 'thermobaric') {
-    const target = foes.find(f => !f.dead && dist(engaged.x, engaged.y, f.x, f.y) <= 12);
+    const target = foes.find(f => dist(engaged.x, engaged.y, f.x, f.y) <= 12);
     if (!target) return false;
     return castDoctrineProtocol(world, side, target.x, target.y);
   }
