@@ -382,26 +382,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        abandonGameAudioFocus()
-        if (!webViewDestroyed && ::webView.isInitialized) {
-            var pausedWeb = false
-            val pauseWebNow = Runnable {
-                if (!pausedWeb && !webViewDestroyed && !isInMultiWindowMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    pausedWeb = true
-                    runCatching { webView.onPause() }
+        if (!isInMultiWindowMode) {
+            abandonGameAudioFocus()
+            if (!webViewDestroyed && ::webView.isInitialized) {
+                var pausedWeb = false
+                val pauseWebNow = Runnable {
+                    if (!pausedWeb && !webViewDestroyed && !isInMultiWindowMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        pausedWeb = true
+                        runCatching { webView.onPause() }
+                    }
                 }
-            }
-            mainHandler.postDelayed(pauseWebNow, 120L)
-            runCatching {
-                webView.evaluateJavascript(
-                    "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
-                ) {
+                mainHandler.postDelayed(pauseWebNow, 120L)
+                runCatching {
+                    webView.evaluateJavascript(
+                        "try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}"
+                    ) {
+                        mainHandler.removeCallbacks(pauseWebNow)
+                        pauseWebNow.run()
+                    }
+                }.onFailure {
                     mainHandler.removeCallbacks(pauseWebNow)
                     pauseWebNow.run()
                 }
-            }.onFailure {
-                mainHandler.removeCallbacks(pauseWebNow)
-                pauseWebNow.run()
             }
         }
         super.onPause()
@@ -413,7 +415,14 @@ class MainActivity : AppCompatActivity() {
         displayListener = null
         noisyReceiver?.let { runCatching { unregisterReceiver(it) } }
         noisyReceiver = null
-        if (!webViewDestroyed && !isInMultiWindowMode) runCatching { webView.pauseTimers() }
+        if (!webViewDestroyed && ::webView.isInitialized) {
+            if (isInMultiWindowMode) {
+                abandonGameAudioFocus()
+                evalJsSafely("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}")
+                runCatching { webView.onPause() }
+            }
+            runCatching { webView.pauseTimers() }
+        }
         super.onStop()
     }
 
@@ -431,6 +440,8 @@ class MainActivity : AppCompatActivity() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         displayListener?.let { dm?.unregisterDisplayListener(it) }
         displayListener = null
+        noisyReceiver?.let { runCatching { unregisterReceiver(it) } }
+        noisyReceiver = null
         if (!webViewDestroyed && ::webView.isInitialized) {
             webViewDestroyed = true
             runCatching {

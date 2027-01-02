@@ -151,7 +151,6 @@ export function attachWebSocket(
       }
       const maskLen = masked ? 4 : 0;
       if (buf.length < offset + maskLen + payloadLen) { needBytes = offset + maskLen + payloadLen; return; }
-      if (buf.length < offset + maskLen + payloadLen) return;
 
       const mask = masked ? buf.subarray(offset, offset + 4) : null;
       const payload = Buffer.from(buf.subarray(offset + maskLen, offset + maskLen + payloadLen));

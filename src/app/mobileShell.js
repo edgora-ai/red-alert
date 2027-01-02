@@ -18,7 +18,7 @@ import { formatDockSingleStatus } from '../ui/hudSelectors.js';
 import { isEn, locItemName, locPower } from '../i18n/i18n.js';
 import {
   SHORT_EN_UNIT, SHORT_EN_POWER, sanitizeMobilePrompt, buildMobileHelpHtml,
-  buildItemInfoHtml, computeBestProdProgress, buildMobileInspectCard,
+  buildItemInfoHtml, computeBestProdProgress, buildMobileInspectCard, buildMobileCommandButtons,
 } from './mobileFormatters.js';
 import { createMobilePowerBar } from '../../packages/platform-ui/mobilePowerBar.js';
 import { createMobileModalStack } from '../../packages/platform-ui/mobileModalStack.js';
@@ -1103,98 +1103,10 @@ export function createMobileShell(app) {
 
   function renderContextualCmdBar(w, input, selUnits, selBlds, idleCombatCount, en) {
     if (!cmdBarEl) return;
-    const isRift = !!w.rift;
-    const buttons = [];
-
-    if (selUnits.length > 0) {
-      const hasWeapon = selUnits.some(u => !!u.weapon);
-      const hasArmor = selUnits.some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
-      const hasSmoke = selUnits.some(u => UNIT_SKILLS.smoke?.units?.includes(u.type));
-      const heroes = selUnits.filter(u => HERO_SKILLS[u.type]);
-      const loadedTransports = selUnits.filter(u => UNITS[u.type]?.transportCap && (u.cargo?.length || 0) > 0);
-      const siegeUnits = selUnits.filter(u => UNIT_SKILLS.siege.units.includes(u.type));
-      const engUnits = selUnits.filter(u => isEngineer(u));
-      const deployable = selUnits.some(u => u.type === 'mcv' || (isHarvester(u) && (u.load || 0) > 0))
-        || loadedTransports.length > 0 || siegeUnits.length > 0 || engUnits.length > 0;
-      let deployLbl = en ? 'Deploy' : '展开';
-      let deployCls = 'ready';
-      if (loadedTransports.length > 0 && !selUnits.some(u => u.type === 'mcv')) {
-        const cargoN = loadedTransports.reduce((s, u) => s + (u.cargo?.length || 0), 0);
-        deployLbl = en ? `Unload ${cargoN}` : `卸员 ${cargoN}`;
-      } else if (siegeUnits.length > 0 && !selUnits.some(u => u.type === 'mcv')) {
-        const allSieged = siegeUnits.every(u => u.sieged);
-        deployLbl = allSieged ? (en ? 'Pack' : '收起') : (en ? 'Siege' : '架设');
-      } else if (engUnits.length > 0 && !selUnits.some(u => u.type === 'mcv')) {
-        const minMineCd = Math.min(...engUnits.map(u => u.mineCd || 0));
-        if (minMineCd > 0) {
-          deployLbl = `${Math.ceil(minMineCd / TICK_RATE)}s`;
-          deployCls = 'dim';
-        } else {
-          deployLbl = en ? 'Mine' : '埋雷';
-        }
-      } else if (selUnits.every(u => isHarvester(u))) {
-        deployLbl = en ? 'Return' : '返矿';
-      }
-      const hasWounded = selUnits.some(u => u.hp < u.maxHp * 0.65);
-      const isHolding = selUnits.some(u => u.order?.type === 'hold');
-
-      if (hasWeapon) {
-        buttons.push({ id: 'attackmove', icon: '🎯', lbl: en ? 'A-Move' : '攻移', cls: input.attackMove ? 'active danger' : '' });
-      }
-      if (heroes.length) {
-        const minCd = Math.min(...heroes.map(u => u.skillCd || 0));
-        const cdStr = minCd > 0 ? `${Math.ceil(minCd / TICK_RATE)}s` : (en ? 'ULT' : '大招');
-        buttons.push({ id: 'hero', icon: '⚡', lbl: cdStr, cls: minCd <= 0 ? 'ready' : 'dim' });
-      }
-      if (deployable) {
-        buttons.push({ id: 'deploy', icon: '⚙', lbl: deployLbl, cls: deployCls });
-      }
-      if (hasSmoke) {
-        const cd = Math.min(...selUnits.filter(u => UNIT_SKILLS.smoke?.units?.includes(u.type)).map(u => u.smokeCd || 0));
-        buttons.push({ id: 'smoke', icon: '🌫', lbl: cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : (en ? 'Smoke' : '烟幕'), cls: cd <= 0 ? 'ready' : 'dim' });
-      }
-      if (hasWounded || hasWeapon) {
-        buttons.push({ id: 'retreat', icon: '🩹', lbl: en ? 'Heal' : '撤修', cls: hasWounded ? 'pulse' : '' });
-      }
-      buttons.push({ id: 'scatter', icon: '💨', lbl: en ? 'Scatter' : '散兵', cls: '' });
-      buttons.push({ id: 'stop', icon: '⏹', lbl: en ? 'Stop' : '停', cls: '' });
-      if (hasWeapon && !isRift) {
-        buttons.push({ id: 'hold', icon: '🛡', lbl: isHolding ? (en ? 'Guard' : '警戒') : (en ? 'Hold' : '固守'), cls: isHolding ? 'active' : '' });
-        buttons.push({ id: 'patrol', icon: '🔄', lbl: en ? 'Patrol' : '巡逻', cls: input.patrolMode ? 'active' : '' });
-      }
-      if (hasArmor && !isRift) {
-        buttons.push({ id: 'reverse', icon: '↩', lbl: en ? 'Rev' : '倒车', cls: input.reverseMode ? 'active' : '' });
-      }
-      buttons.push({ id: 'clear', icon: '✕', lbl: String(selUnits.length), cls: 'clear' });
-    } else if (selBlds.length > 0) {
-      const damaged = selBlds.some(b => b.hp < b.maxHp - 0.5);
-      const hasGarrison = selBlds.some(b => (b.garrison?.length || 0) > 0);
-      const canPackYard = !isRift && selBlds.some(b => isCommandHub(b));
-      const hasProd = selBlds.some(b => (BUILDINGS[b.type]?.produces || isCommandHub(b)) && ((b.queue?.length || 0) > 0 || !!b.prodPaused));
-      const isUnitProd = selBlds.some(b => b.type === 'barracks' || b.type === 'factory');
-      const hasRally = selBlds.some(b => !!b.rally);
-      const canPower = selBlds.some(b => !isCommandHub(b) && (BUILDINGS[b.type]?.power || 0) < 0);
-      const sellable = selBlds.some(b => !BUILDINGS[b.type]?.neutral);
-      const sellKey = selBlds.filter(b => !BUILDINGS[b.type]?.neutral).map(b => b.id).sort((a, b) => a - b).join(',');
-      const sellArmed = sellable && performance.now() <= sellArmedUntil && sellArmedKey === sellKey;
-
-      if (hasGarrison) buttons.push({ id: 'evacuate', icon: '🚪', lbl: en ? 'Evac' : '撤兵', cls: 'ready' });
-      if (canPackYard) buttons.push({ id: 'pack', icon: '🚛', lbl: en ? 'Pack' : '收车', cls: 'ready' });
-      if (!selBlds.every(b => BUILDINGS[b.type]?.neutral)) {
-        buttons.push({ id: 'repair', icon: '🔧', lbl: en ? 'Repair' : '维修', cls: selBlds.some(b => b.repairSelf) ? 'active' : (damaged ? 'pulse' : '') });
-      }
-      if (isUnitProd) {
-        buttons.push({ id: 'arally', icon: '⚔', lbl: en ? 'A-Rally' : '攻集结', cls: input.attackMove ? 'active danger' : '' });
-        if (hasRally) buttons.push({ id: 'clearrally', icon: '⚑', lbl: en ? 'ClrRally' : '清集结', cls: '' });
-      }
-      if (hasProd) buttons.push({ id: 'holdprod', icon: '⏸', lbl: en ? 'Hold' : '暂挂', cls: selBlds.some(b => b.prodPaused) ? 'active' : '' });
-      if (isUnitProd) buttons.push({ id: 'loop', icon: '🔁', lbl: en ? 'Loop' : '循环', cls: selBlds.some(b => b.repeatLoop) ? 'active' : '' });
-      if (canPower) buttons.push({ id: 'power', icon: '⚡', lbl: selBlds.some(b => b.poweredOff) ? (en ? 'Power ON' : '通电') : (en ? 'Power' : '断电'), cls: selBlds.some(b => b.poweredOff) ? 'pulse' : '' });
-      if (sellable) buttons.push({ id: 'sell', icon: '💰', lbl: sellArmed ? (en ? 'Confirm!' : '确认变卖!') : (en ? 'Sell' : '变卖'), cls: sellArmed ? 'danger pulse' : 'danger' });
-      buttons.push({ id: 'clear', icon: '✕', lbl: en ? 'Done' : '取消', cls: 'clear' });
-    } else if (!isRift && idleCombatCount > 0) {
-      buttons.push({ id: 'idle', icon: '⭐', lbl: en ? `Idle ${idleCombatCount}` : `闲兵 ${idleCombatCount}`, cls: 'idle-pill' });
-    }
+    const buttons = buildMobileCommandButtons({
+      w, input, selUnits, selBlds, idleCombatCount, en,
+      sellArmedUntil, sellArmedKey, nowMs: performance.now(),
+    });
 
     if (!buttons.length) {
       cmdBarEl.hidden = true;
@@ -1680,6 +1592,7 @@ export function createMobileShell(app) {
   }
 
   const timer = typeof setInterval === 'function' ? setInterval(syncUi, 200) : null;
+  timer?.unref?.();
   syncUi();
 
   return {
