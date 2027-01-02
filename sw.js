@@ -40,7 +40,7 @@ self.addEventListener('activate', event => {
   const prefix = CACHE_NAME.replace(/-[a-z0-9]+$/, '-');
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => (k.startsWith(prefix) || k.startsWith('future-war-')) && k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith(prefix) && k !== CACHE_NAME).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

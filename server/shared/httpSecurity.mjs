@@ -220,3 +220,41 @@ export async function validateOutboundLlmUrlWithDns(
   }
   return syncCheck;
 }
+
+export const STATIC_MIME_TYPES = Object.freeze({
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ico': 'image/x-icon',
+});
+
+export const PUBLIC_STATIC_PREFIXES = Object.freeze([
+  '/src/', '/assets/', '/css/', '/vendor/', '/dist/', '/packages/', '/games/', '/apps/', '/examples/',
+]);
+
+export const PUBLIC_STATIC_FILES = new Set([
+  '/index.html', '/manifest.webmanifest', '/favicon.ico', '/favicon.svg', '/sw.js',
+]);
+
+const BLOCKED_STATIC_BASENAMES = new Set(['kernel.yaml', 'KERNEL.md', 'CREDITS.md']);
+
+export function isAllowedPublicStaticPath(normWebPath) {
+  if (typeof normWebPath !== 'string' || !normWebPath.startsWith('/')) return false;
+  const segments = normWebPath.split('/').filter(Boolean);
+  if (!segments.length) return false;
+  if (segments.some(seg => seg === '.' || seg === '..' || seg.startsWith('.') || seg === 'tests')) return false;
+  if (BLOCKED_STATIC_BASENAMES.has(segments[segments.length - 1])) return false;
+  return PUBLIC_STATIC_FILES.has(normWebPath) || PUBLIC_STATIC_PREFIXES.some(p => normWebPath.startsWith(p));
+}
