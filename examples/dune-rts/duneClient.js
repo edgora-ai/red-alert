@@ -656,14 +656,14 @@ const onTouchEnd = e => {
   if (!touchState || !renderer3d) return;
   if (touchState.mode === 'one' && !touchState.moved && e.changedTouches.length) {
     const t = e.changedTouches[0];
-    const pt = renderer3d.screenToWorld(t.clientX, t.clientY);
+    const pt = renderer3d.screenToTile(t.clientX, t.clientY);
     if (pt) {
       if (thumperMode) {
         world.issueCommand('atreides', { type: 'deploy_thumper', x: pt.x, y: pt.y });
         thumperMode = false;
         document.getElementById('btnThumper')?.classList.remove('active');
       } else {
-        const picked = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, { maxDist: 1.8 });
+        const picked = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, { radius: 1.8 });
         if (picked && picked.side === 'atreides' && picked.kind === 'unit') {
           selection.clear();
           selection.add(picked.id);
@@ -679,9 +679,11 @@ const onTouchEnd = e => {
   }
   touchState = null;
 };
+const onTouchCancel = () => { touchState = null; };
 canvas?.addEventListener('touchstart', onTouchStart, { passive: false });
 canvas?.addEventListener('touchmove', onTouchMove, { passive: false });
 canvas?.addEventListener('touchend', onTouchEnd, { passive: false });
+canvas?.addEventListener('touchcancel', onTouchCancel, { passive: false });
 
 const stepper = createFixedStepAccumulator({ tickRate: DUNE_TICK_RATE, maxSubSteps: 6 });
 let lastTs = performance.now();
@@ -726,6 +728,7 @@ window.addEventListener('beforeunload', () => {
   canvas?.removeEventListener('touchstart', onTouchStart);
   canvas?.removeEventListener('touchmove', onTouchMove);
   canvas?.removeEventListener('touchend', onTouchEnd);
+  canvas?.removeEventListener('touchcancel', onTouchCancel);
   dunePowerBar.destroy();
   for (const off of busUnsubs) off();
   minimapCore.destroy();

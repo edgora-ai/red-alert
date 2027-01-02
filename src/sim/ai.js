@@ -744,7 +744,7 @@ export class Commander {
     let threatAnchor = hubs[0];
     let threatIsAir = false;
     for (const hub of hubs) {
-      const a = w.alerts.find(al => al.side === s && al.ttl > 30 && Math.hypot(al.x - hub.x, al.y - hub.y) <= 18);
+      const a = w.alerts.find(al => al.kind === 'damage' && al.side === s && al.ttl > 30 && Math.hypot(al.x - hub.x, al.y - hub.y) <= 18);
       if (a) {
         threat = a;
         threatAnchor = hub;

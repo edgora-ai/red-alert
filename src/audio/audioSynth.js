@@ -984,6 +984,11 @@ export function step16(snd, i, t) {
       g.gain.setValueAtTime(g0, t + spb16 * 14);
       g.gain.linearRampToValueAtTime(0, t + spb16 * 16);
       osc.connect(f).connect(g).connect(snd.musicBus);
+      osc.onended = () => {
+        try { osc.disconnect?.(); } catch {}
+        try { f.disconnect?.(); } catch {}
+        try { g.disconnect?.(); } catch {}
+      };
       osc.start(t); osc.stop(t + spb16 * 16 + 0.05);
     }
     if (isBoss && bar % 2 === 0) {

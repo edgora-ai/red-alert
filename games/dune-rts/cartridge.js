@@ -117,7 +117,7 @@ function normalizeDuneAction(raw) {
   }
   if (mapped === 'train') {
     const unitType = String(raw.unitType || raw.item || raw.unit || '').trim();
-    if (!DUNE_UNITS[unitType]) return { error: `Unknown dune unit "${unitType}"` };
+    if (!Object.hasOwn(DUNE_UNITS, unitType)) return { error: `Unknown dune unit "${unitType}"` };
     return { cmd: { type: 'train', unitType } };
   }
   if (mapped === 'move') {
@@ -138,6 +138,7 @@ function normalizeDuneAction(raw) {
   if (mapped === 'deploy_thumper') {
     const x = Number(raw.x ?? 24);
     const y = Number(raw.y ?? 15);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { error: 'deploy_thumper requires numeric x, y' };
     return { cmd: { type: 'deploy_thumper', x, y } };
   }
   return { cmd: { type: mapped } };

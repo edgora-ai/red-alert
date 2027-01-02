@@ -598,8 +598,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return [...matches.values()].map(serializeMatchSummary);
   }
 
-  function getActiveLiveRoom() {
-    const rooms = [...matches.values()].filter(r => r.status !== ROOM_STATUS.DELETED).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  function getActiveLiveRoom({ broadcastOnly = false } = {}) {
+    const rooms = [...matches.values()]
+      .filter(r => r.status !== ROOM_STATUS.DELETED && (!broadcastOnly || (r.director && r.audience)))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     return rooms.find(r => r.status === ROOM_STATUS.RUNNING)
       || rooms.find(r => r.status === ROOM_STATUS.WAITING)
       || rooms[0]
@@ -891,11 +893,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
         throw Object.assign(new Error('Unauthorized resign: seat token required'), { statusCode: 401 });
       }
       if (isCustomCartridgeRoom(room)) {
-        room.adapter.executeActions(w, side, [{ type: 'resign' }]);
-        if (w.winner) {
-          room.status = ROOM_STATUS.ENDED;
-          recordSeriesWinIfEnded(room);
-        }
+        submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
+        if (w.winner) stopLoop(room);
       } else {
         submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
         recordThought(room, side, '🏳 Resigned from match');

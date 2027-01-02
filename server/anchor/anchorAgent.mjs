@@ -674,8 +674,8 @@ export function createBuiltinAnchorAgent({
     runningLoop = true;
     while (runningLoop && isEnabled) {
       try {
-        const room = manager?.getActiveLiveRoom?.();
-        if (!room || room.status === ROOM_STATUS.DELETED || room.stepMode) {
+        const room = manager?.getActiveLiveRoom?.({ broadcastOnly: true });
+        if (!room || room.status === ROOM_STATUS.DELETED || room.stepMode || !room.director || !room.audience) {
           await new Promise(r => { const t = setTimeout(r, 1500); t.unref?.(); });
           continue;
         }
@@ -714,7 +714,10 @@ export function createBuiltinAnchorAgent({
         if (wake?.deleted || wake?.wakeReason === 'ABORTED' || wake?.wakeReason === 'ROOM_CLOSED') continue;
 
         lastUrgentSeq = wake?.director?.urgentSeq ?? lastUrgentSeq;
-        await castBeatForRoom(room, { wakeReason: wake?.wakeReason || 'STORYLINE_BEAT' });
+        const castRes = await castBeatForRoom(room, { wakeReason: wake?.wakeReason || 'STORYLINE_BEAT' });
+        if (!castRes || (wake?.wakeReason === 'IMMEDIATE' && (wake?.waitedMs || 0) === 0)) {
+          await new Promise(r => { const t = setTimeout(r, 1500); t.unref?.(); });
+        }
       } catch (err) {
         lastError = err?.message || String(err);
         await new Promise(r => { const t = setTimeout(r, 1500); t.unref?.(); });

@@ -255,7 +255,7 @@ export function createLivePlatformBridge() {
     const targetMatch = requestedId
       ? manager.getMatchRoom(requestedId)
       : (typeof manager?.getActiveLiveRoom === 'function'
-          ? manager.getActiveLiveRoom()
+          ? manager.getActiveLiveRoom({ broadcastOnly: true })
           : (() => {
               const active = resolveActiveLiveMatch(manager);
               return active ? manager.getMatchRoom(active.id) : null;

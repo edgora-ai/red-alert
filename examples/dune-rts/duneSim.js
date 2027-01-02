@@ -83,8 +83,8 @@ function createDuneCommands() {
     },
 
     train(w, side, cmd) {
+      if (!Object.hasOwn(DUNE_UNITS, cmd?.unitType)) return false;
       const def = DUNE_UNITS[cmd.unitType];
-      if (!def) return false;
       if ((w.credits[side] || 0) < def.cost) return false;
       const producer = [...w.entities.values()].find(e => !e.dead && e.kind === 'building'
         && e.side === side && DUNE_CAPABILITIES.hasRole(e, 'producer'));
@@ -586,7 +586,7 @@ export class DuneWorld {
   }
 
   issueCommand(side, cmd) {
-    if (this.winner || !this.sides[side]) return false;
+    if (this.winner || !Object.hasOwn(this.sides, side) || this.eliminated.has(side)) return false;
     return this.commands.dispatch(this, side, cmd).result;
   }
 
