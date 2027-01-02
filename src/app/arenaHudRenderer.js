@@ -228,7 +228,12 @@ export function renderArenaPowerBar({ powerBarEl, active, world, seatMeta, serie
     }
     if (best && best.kills > 0) {
       const uName = en ? best.type.toUpperCase() : (UNITS[best.type]?.name || best.type);
-      topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : best.side === 'enemy' ? '红军' : best.side.toUpperCase()} ${uName} · ${best.kills} 杀`}</div>`;
+      const seatInfo = seatMeta.find(s => s.side === best.side);
+      const isRedFac = (w.sides?.[best.side]?.faction ?? seatInfo?.faction) === 'enemy';
+      const sideLabel = seatInfo?.agentName
+        ? esc(seatInfo.agentName)
+        : (en ? (isRedFac ? 'SOVIET' : 'ALLIED') : (isRedFac ? '红军' : '蓝军'));
+      topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${sideLabel} ${uName} · ${best.kills} kills` : `MVP 王牌：${sideLabel} ${uName} · ${best.kills} 杀`}</div>`;
     }
     const lm = Math.round(w.stats[leftSide]?.mined || 0);
     const rm = Math.round(w.stats[rightSide]?.mined || 0);

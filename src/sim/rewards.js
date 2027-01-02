@@ -454,7 +454,7 @@ export function maybeTriggerLastStand(world, target, attacker) {
   if (target.hp <= 0 || target.hp > target.maxHp * 0.35) return false;
   if (!attacker || !world.hostile(target.side, attacker.side)) return false;
   const side = target.side;
-  world.lastStandUsed ??= new Set();
+  if (!(world.lastStandUsed instanceof Set)) world.lastStandUsed = new Set();
   if (world.lastStandUsed.has(side)) return false;
   world.lastStandUsed.add(side);
 
