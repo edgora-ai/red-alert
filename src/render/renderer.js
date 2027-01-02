@@ -1415,6 +1415,7 @@ export class Renderer {
     this.dynLevel = 0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     this.renderer.shadowMap.enabled = q.shadows;
+    this.postfx?.setQuality(q.postfx, q.msaa);
     applyMobileRenderProfile(this);
     if (this.sun) {
       this.sun.castShadow = q.shadows;
@@ -1430,7 +1431,6 @@ export class Renderer {
     if (q.clouds && !this.cloudMesh) this.buildClouds();
     if (this.cloudMesh) this.cloudMesh.visible = q.clouds;
     if (this.particles) { this.particles.budget = q.particleBudget; this.particles.setBudgetFactor(1); }
-    this.postfx?.setQuality(q.postfx, q.msaa);
     this.resize();
   }
 

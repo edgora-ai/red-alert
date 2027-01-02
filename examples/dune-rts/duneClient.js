@@ -575,10 +575,47 @@ document.getElementById('duneRecallBtnMob')?.addEventListener('click', () => {
   world.issueCommand('atreides', { type: 'recall_crawlers' });
   duneModalStack.closeSettings();
 });
+let androidAudioLost = false;
 window.__onAndroidBack = () => duneModalStack.handleBack();
 window.__onAndroidLifecycle = state => {
-  if (state === 'pause') paused = true;
+  if (state === 'pause') {
+    paused = true;
+    if (actx?.state === 'running') actx.suspend?.().catch?.(() => {});
+  } else if (state === 'resume' && !androidAudioLost && actx?.state === 'suspended') {
+    actx.resume?.().catch?.(() => {});
+  }
 };
+window.__onAndroidAudioFocus = state => {
+  if (state === 'loss' || state === 'loss_transient') {
+    androidAudioLost = true;
+    if (actx?.state === 'running') actx.suspend?.().catch?.(() => {});
+  } else if (state === 'duck') {
+    if (audioGraph?.master?.gain && actx) {
+      audioGraph.master.gain.setTargetAtTime?.(0.22, actx.currentTime, 0.08);
+    }
+  } else if (state === 'gain') {
+    androidAudioLost = false;
+    if (audioGraph?.master?.gain && actx) {
+      audioGraph.master.gain.setTargetAtTime?.(1.0, actx.currentTime, 0.12);
+    }
+    if (actx?.state === 'suspended') actx.resume?.().catch?.(() => {});
+  }
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    paused = true;
+    if (actx?.state === 'running') actx.suspend?.().catch?.(() => {});
+  } else if (!androidAudioLost && actx?.state === 'suspended') {
+    actx.resume?.().catch?.(() => {});
+  }
+});
+canvas?.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  paused = true;
+}, false);
+canvas?.addEventListener('webglcontextrestored', () => {
+  renderer3d?.resize?.();
+}, false);
 
 // Mobile touch gestures on Dune 3D canvas (1-finger drag pan, 2-finger pinch zoom, tap select/command)
 let touchState = null;

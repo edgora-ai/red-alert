@@ -32,6 +32,11 @@ export function applyMobileRenderProfile(ren) {
   ren.fpsAcc = 0;
   ren.fpsN = 0;
   syncToneMapping(ren);
+  if (ren.fill && ren.scene) {
+    const wantFill = !ren._mobileOptimized && !ren.lowfx;
+    if (wantFill && !ren.fill.parent) ren.scene.add(ren.fill);
+    else if (!wantFill && ren.fill.parent) ren.scene.remove(ren.fill);
+  }
   const fastTerr = (ren.lowfx || (ren._mobileOptimized && ren.qualityTier !== 'high')) ? 1.0 : 0.0;
   const uFast = ren.terrain?.material?.userData?.uFastTerrain || ren.terrainMat?.userData?.uFastTerrain;
   if (uFast) uFast.value = fastTerr;
