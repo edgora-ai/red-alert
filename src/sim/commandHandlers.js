@@ -1,6 +1,7 @@
 // Red Alert L4 Simulation Command Router — Registered on L2 CommandRegistry
 // Replaces monolithic switch(cmd.type) with composable, middleware-ready handlers.
 
+import { BUILDINGS } from '../config.js';
 import { createCommandRegistry } from '../engine/commandBus.js';
 import { retreatDamagedUnits } from './combatTactics.js';
 import { cmdHijack } from './tricks.js';
@@ -106,7 +107,7 @@ export function createRedAlertCommands() {
       return true;
     },
     onboardBonus: (w, side) => {
-      if (w._onboardBonusClaimed || (side !== w.humanSide && !w.isHumanSeat(side))) return false;
+      if (w._onboardBonusClaimed || w.multiHuman || w.observing || (side !== w.humanSide && !w.isHumanSeat(side))) return false;
       w._onboardBonusClaimed = true;
       // V203: 固定 $300 新手补给奖金，绝不信任客户端传入的任意金额
       w.credits[side] = (w.credits[side] || 0) + 300;
@@ -114,8 +115,21 @@ export function createRedAlertCommands() {
     },
     resign: (w, side) => {
       if (!w.sides?.[side] || w.eliminated?.has(side)) return false;
-      for (const e of w.entities.values()) {
-        if (!e.dead && e.side === side) { e.hp = 0; e.dead = true; }
+      w.sides[side].placing = null;
+      for (const e of [...w.entities.values()]) {
+        if (e.dead) continue;
+        if (e.kind === 'building' && Array.isArray(e.garrison) && e.garrison.length) {
+          e.garrison = e.garrison.filter(g => (g.side || e.side) !== side);
+        }
+        if (e.side !== side) continue;
+        if (e.kind === 'building' && BUILDINGS[e.type]?.neutral) {
+          e.side = 'neutral';
+          if (e.type === 'uplink' && w._spatial) w._spatial.uplinkDirty = true;
+          continue;
+        }
+        if (e.kind === 'unit' && Array.isArray(e.cargo)) e.cargo.length = 0;
+        if (e.kind === 'building' && Array.isArray(e.queue)) { e.queue.length = 0; e.progress = 0; }
+        w.killEntity(e);
       }
       w.eliminated.add(side);
       w.checkWinner?.();

@@ -72,10 +72,10 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   } else if (!allowMultiHuman && !world.observing) {
     // V51+V52 战前六大战术师子阵营特化（单人遭遇战玩家与 AI 宿敌均化身特色将军；联机与每日挑战禁用保障公平）
     if (doctrine) {
-      applySubFactionDoctrine(world, 'player', doctrine);
+      if (!world.subFaction?.player) applySubFactionDoctrine(world, 'player', doctrine);
       if (!mode.campaign && !mode.survival) {
         for (const seat of world.seats) {
-          if (seat.role !== 'ai') continue;
+          if (seat.role !== 'ai' || world.subFaction?.[seat.side]) continue;
           const pool = factionDoctrines(seat.faction);
           const persDocMap = seat.faction === 'player'
             ? { iron: 'aegis_armor', guerrilla: 'skyborne', tech: 'prism_div', air: 'skyborne' }

@@ -95,7 +95,8 @@ test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style,
 
     // Cross-faction adaptation
     assert.equal(adaptUnitForFaction('prism', 'enemy'), 'tyrant');
-    assert.equal(adaptUnitForFaction('kirov', 'player'), 'carrier');
+    assert.equal(adaptUnitForFaction('kirov', 'player'), 'gunship');
+    assert.equal(adaptUnitForFaction('carrier', 'enemy'), 'carrier');
 
     // Prediction settlement & streaks
     const settled = store.settlePredictions('player', [

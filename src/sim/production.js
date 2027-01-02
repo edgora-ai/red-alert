@@ -387,6 +387,7 @@ export function cmdPlace(world, side, tx, ty) {
     if (alt) { u.x = alt.x + 0.5; u.y = alt.y + 0.5; u.path = null; }
   }
   const b = world.addBuilding(side, item, tx, ty);
+  b._placedAtTick = world.tickCount;
   b.buildAnim = b.maxBuildAnim = 24; // 0.8s 机械液压展开动画（纯视觉，不阻塞功能）
   world.fx.push({ type: 'buildUnfold', x: b.x, y: b.y, w: b.w, h: b.h, side, ttl: 24, max: 24 });
   b.rally = world.defaultRally(b);
@@ -650,11 +651,19 @@ export function refundQueuedProduction(world, side, building) {
   return refunded;
 }
 
+function computeSellRefund(def) {
+  const grantCost = def.grants ? (UNITS[def.grants]?.cost || 0) : 0;
+  return Math.floor(Math.max(200, def.cost - grantCost) / 2);
+}
+
 function spawnSellSurvivors(world, side, b, def) {
   if (!world || world.rift || world.winner || !world.sides?.[side] || world.eliminated?.has(side)) return 0;
-  const types = (isCommandHub(b) || isRefinery(b))
+  const rapidResell = Number.isFinite(b._placedAtTick) && b._placedAtTick > 0 && (world.tickCount - b._placedAtTick) < 20 * TICK_RATE;
+  const types = isCommandHub(b)
     ? ['engineer', 'rifle']
-    : (def.cost >= 1500 ? ['rifle', 'rocket'] : (def.cost >= 600 ? ['rifle'] : []));
+    : isRefinery(b)
+      ? (rapidResell ? ['rifle'] : ['engineer', 'rifle'])
+      : (def.cost >= 1500 ? ['rifle', 'rocket'] : (def.cost >= 600 ? ['rifle'] : []));
   if (!types.length) return 0;
   let spawned = 0;
   for (let i = 0; i < types.length; i++) {
@@ -670,7 +679,7 @@ export function cmdSell(world, side, id) {
   const b = world.entities.get(id);
   if (!b || b.kind !== 'building' || b.side !== side || BUILDINGS[b.type]?.neutral) return false;
   const def = BUILDINGS[b.type];
-  const baseRefund = Math.floor(def.cost / 2);
+  const baseRefund = computeSellRefund(def);
   const queueRefund = world.refundQueuedProduction(side, b);
   const totalRefund = baseRefund + queueRefund;
   world.credits[side] += baseRefund;
@@ -701,7 +710,7 @@ export function cmdSellMany(world, side, ids) {
   let total = 0;
   const anchor = targets[0];
   for (const b of targets) {
-    const baseRefund = Math.floor(BUILDINGS[b.type].cost / 2);
+    const baseRefund = computeSellRefund(BUILDINGS[b.type]);
     const queueRefund = world.refundQueuedProduction(side, b);
     const refund = baseRefund + queueRefund;
     world.credits[side] += baseRefund;

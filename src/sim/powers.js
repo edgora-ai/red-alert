@@ -645,7 +645,7 @@ export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
 export function aiContestCrate(world, side, diff) {
   if (world.rift || !world.crates?.length) return;
   if ((diff.incomeMul ?? 1) < 0.8) return; // 简单难度不主动抢箱子，留给新手
-  const landed = world.crates.filter(c => c.drop <= 0);
+  const landed = world.crates.filter(c => (c.drop || 0) <= 0);
   if (!landed.length) return;
   const origin = world.buildingsOf(side)[0];
   if (!origin) return;

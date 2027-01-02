@@ -165,10 +165,13 @@ export function serializeMatch(match, camera = null, uiState = null) {
     mapType: w.mapType,
     modeKey,
     missionId,
-    seats: clonePlain(w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, personality, name }) => ({
-      slot, role, difficulty, faction, team, color, spawn,
+    humanSide: w.humanSide || null,
+    multiHuman: !!w.multiHuman,
+    seats: clonePlain(w.seats.map(({ slot, side, role, difficulty, faction, team, color, spawn, personality, name }) => ({
+      slot, side, role, difficulty, faction, team, color, spawn,
       ...(personality ? { personality } : {}),
       ...(name ? { name } : {}),
+      ...(w.subFaction?.[side]?.id ? { doctrine: w.subFaction[side].id } : {}),
     }))),
     timeLimit: w.timeLimit || 0,
     graceMul: w.graceMul ?? 1,
@@ -201,6 +204,18 @@ export function serializeMatch(match, camera = null, uiState = null) {
     explored,
     rift,
     rewards,
+    rewardsBySide: w.rewardsBySide
+      ? Object.fromEntries(Object.entries(w.rewardsBySide).map(([k, rv]) => [k, {
+        ...clonePlain(rv),
+        milestonesDone: [...(rv.milestonesDone || [])],
+      }]))
+      : null,
+    activeObjective: w.activeObjective ? clonePlain(w.activeObjective) : null,
+    nextObjectiveAt: Number.isFinite(w.nextObjectiveAt) ? w.nextObjectiveAt : null,
+    _nextObjectiveId: w._nextObjectiveId || 1,
+    _objectiveIdx: w._objectiveIdx || 0,
+    _endgameSwept: !!w._endgameSwept,
+    lastStandUsed: [...(w.lastStandUsed || [])],
     campaign,
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
     campaignProfile: w.campaignProfile ? clonePlain(w.campaignProfile) : null,
@@ -278,6 +293,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
 export function deserializeMatch(snap) {
   if (!snap || snap.v !== SNAPSHOT_VERSION || !Array.isArray(snap.entities)) return null;
   const mode = GAME_MODES[snap.modeKey] || GAME_MODES.classic;
+  const hasSwappedHuman = Array.isArray(snap.seats)
+    && snap.seats.some((s, idx) => idx === 0 && s?.side === 'player' && s?.role !== 'human');
   const match = createMatch({
     seed: snap.seed ?? 2333,
     map: snap.mapType || 'standard',
@@ -285,10 +302,16 @@ export function deserializeMatch(snap) {
     seats: snap.seats,
     graceMul: snap.graceMul ?? 1,
     limit: 0,
+    allowMultiHuman: !!(snap.multiHuman || hasSwappedHuman),
+    localSide: snap.humanSide || null,
     mission: snap.missionId || null,
     campaignProfile: snap.campaignProfile ? clonePlain(snap.campaignProfile) : null,
   });
   const w = match.world;
+  w.multiHuman = !!snap.multiHuman;
+  if (snap.humanSide !== undefined && (snap.humanSide === null || w.sides?.[snap.humanSide])) {
+    w.humanSide = snap.humanSide;
+  }
   w.timeLimit = snap.timeLimit || 0;
   w.tickCount = snap.tickCount || 0;
   w.nextId = snap.nextId || 1;
@@ -362,12 +385,25 @@ export function deserializeMatch(snap) {
     }
     w.rift = { ...clonePlain(snap.rift), pilots };
   }
-  if (snap.rewards) {
+  if (snap.rewardsBySide && typeof snap.rewardsBySide === 'object') {
+    w.rewardsBySide = Object.fromEntries(Object.entries(snap.rewardsBySide).map(([k, rv]) => [k, {
+      ...clonePlain(rv),
+      milestonesDone: new Set(rv?.milestonesDone || []),
+    }]));
+    const primarySide = w.humanSide || w.localSide || 'player';
+    if (w.rewardsBySide[primarySide]) w.rewards = w.rewardsBySide[primarySide];
+  } else if (snap.rewards) {
     w.rewards = {
       ...clonePlain(snap.rewards),
       milestonesDone: new Set(snap.rewards.milestonesDone || []),
     };
   }
+  w.activeObjective = snap.activeObjective ? clonePlain(snap.activeObjective) : null;
+  if (snap.nextObjectiveAt !== undefined) w.nextObjectiveAt = snap.nextObjectiveAt === null ? Infinity : snap.nextObjectiveAt;
+  if (typeof snap._nextObjectiveId === 'number') w._nextObjectiveId = snap._nextObjectiveId;
+  if (typeof snap._objectiveIdx === 'number') w._objectiveIdx = snap._objectiveIdx;
+  w._endgameSwept = !!snap._endgameSwept;
+  w.lastStandUsed = new Set(snap.lastStandUsed || []);
   if (snap.campaign && match.campaign) {
     match.campaign.stage = snap.campaign.stage || 0;
     match.campaign.beats = new Set(snap.campaign.beats || []);

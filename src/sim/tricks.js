@@ -149,6 +149,7 @@ export function updateHijackOrder(world, u) {
     world.events.push({ type: 'underAttack', x: t.x, y: t.y });
   }
 
+  u.dead = true;
   world.entities.delete(u.id);
 }
 

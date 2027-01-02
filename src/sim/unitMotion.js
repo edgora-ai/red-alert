@@ -505,6 +505,7 @@ export function updateCapture(world, u) {
         });
       }
     }
+    u.dead = true;
     world.entities.delete(u.id);
   } else {
     if (u.side === world.humanSide) world.messages.push({ side: u.side, text: '目标血量过高，无法占领（需低于50%）', ttl: 120 });

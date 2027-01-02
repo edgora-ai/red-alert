@@ -647,6 +647,13 @@ export function cmdDeploy(world, side, ids) {
         }
         continue;
       }
+      if (world.mode?.survival && world.buildingsOf(side).length <= 1) {
+        if (side === world.humanSide) {
+          world.messages.push({ side, text: '无尽生存模式需保留至少一座建筑维持防线', ttl: 90 });
+          world.events.push({ type: 'error' });
+        }
+        continue;
+      }
       // V191: 严格按实际队列项退还一次（已完工待放项仍在 u.queue[0]，绝不二次退款，亦绝不残留免费 placing）
       const pItem = world.sides[side]?.placing || null;
       const ownsPlacing = !!(pItem && u.queue?.[0] === pItem && (u.progress || 0) >= buildTicks(BUILDINGS[pItem] || { buildTime: 1 }));
@@ -672,6 +679,7 @@ export function cmdDeploy(world, side, ids) {
       const hpRatio = u.hp / Math.max(1, u.maxHp);
       const cx = u.x, cy = u.y;
       const oldId = u.id;
+      u.dead = true;
       world.entities.delete(u.id);
       const mcv = world.addUnit(side, 'mcv', cx, cy);
       mcv.hp = Math.max(1, Math.min(mcv.maxHp, Math.round(mcv.maxHp * hpRatio)));
