@@ -108,6 +108,7 @@ export const I18N = {
     manualBtn: '指挥官手册',
     careerLabel: (n, total, wins, merit = 0) => `★ 天赋·勋章 ${n}/${total}${merit > 0 ? ` · ⚡${merit}` : wins ? ` · ${wins} 胜` : ''}`,
     secMode: '作战模式',
+    moreModesLabel: '更多模式 · 星渊裂隙 / 机甲 / 闪电',
     secCampaign: '战役行动简报',
     secMap: '选择战场',
     secFaction: '指挥阵营',
@@ -368,6 +369,7 @@ export const I18N = {
     manualBtn: 'FIELD MANUAL',
     careerLabel: (n, total, wins, merit = 0) => `★ TALENTS ${n}/${total}${merit > 0 ? ` · ⚡${merit}` : wins ? ` · ${wins}W` : ''}`,
     secMode: 'OPERATION MODE',
+    moreModesLabel: 'MORE MODES · STAR RIFT / APEX / BLITZ',
     secCampaign: 'CAMPAIGN BRIEFING',
     secMap: 'THEATER OF WAR',
     secFaction: 'COMMAND FACTION',
@@ -711,8 +713,13 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   for (const btn of doc.querySelectorAll('.mode-btn[data-mode]')) {
     const entry = d.modes[btn.dataset.mode];
     if (Array.isArray(entry)) {
-      setText(btn.querySelector('b'), entry[0]);
-      setText(btn.querySelector('small'), entry[1]);
+      const b = btn.querySelector('b');
+      if (b) {
+        setText(b, entry[0]);
+        setText(btn.querySelector('small'), entry[1]);
+      } else {
+        btn.textContent = entry[0];
+      }
     } else if (typeof entry === 'string') {
       btn.textContent = entry;
     }

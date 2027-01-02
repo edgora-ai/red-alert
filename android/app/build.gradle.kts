@@ -12,6 +12,26 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3)
         versionName = (System.getenv("VERSION_NAME") ?: "1.2.0")
+        manifestPlaceholders["deepLinkScheme"] = "futurewar"
+    }
+
+    flavorDimensions += "game"
+    productFlavors {
+        create("redAlert") {
+            dimension = "game"
+            applicationId = "com.futurewar.redalert"
+            manifestPlaceholders["deepLinkScheme"] = "futurewar"
+        }
+        create("starRift") {
+            dimension = "game"
+            applicationId = "com.futurewar.starrift"
+            manifestPlaceholders["deepLinkScheme"] = "starrift"
+        }
+        create("duneRts") {
+            dimension = "game"
+            applicationId = "com.futurewar.dunerts"
+            manifestPlaceholders["deepLinkScheme"] = "dunerts"
+        }
     }
 
     signingConfigs {

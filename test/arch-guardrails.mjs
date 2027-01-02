@@ -1588,13 +1588,15 @@ test('ARCH-14: Multi-Game Platform Reuse & Strict Game-Cartridge Isolation Law (
 
   // 2) Strict cross-game isolation: games/<A>/** MUST NEVER import games/<B>/**
   const gameDirs = fs.readdirSync('games', { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
-  assert.ok(gameDirs.includes('red-alert') && gameDirs.includes('dune-rts'), 'Expected red-alert and dune-rts cartridges under games/');
+  assert.ok(gameDirs.includes('red-alert') && gameDirs.includes('star-rift') && gameDirs.includes('dune-rts'), 'Expected red-alert, star-rift and dune-rts cartridges under games/');
+  const SHARED_FUTURE_WAR_SIM = new Set(['red-alert', 'star-rift']);
   for (const gameId of gameDirs) {
     const files = walkJs(path.join('games', gameId), { recursive: true });
     assert.ok(files.length >= 1, `games/${gameId} must contain at least cartridge.js`);
     for (const full of files) {
       const src = fs.readFileSync(full, 'utf8');
       for (const imp of extractImports(src)) {
+        assert.equal(/(?:^|\/)apps\//.test(imp), false, `${full} violates one-way law: games/ must never import apps/ ("${imp}")`);
         for (const other of gameDirs) {
           if (other === gameId) continue;
           assert.equal(
@@ -1603,12 +1605,12 @@ test('ARCH-14: Multi-Game Platform Reuse & Strict Game-Cartridge Isolation Law (
             `${full} violates cross-game isolation: games/${gameId} must never import games/${other} ("${imp}")`,
           );
         }
-        // Non-red-alert games must NEVER import Red Alert L3/L4 modules!
-        if (gameId !== 'red-alert') {
+        // Independent games (dune-rts and future non-Future-War titles) must NEVER import Red Alert L3/L4 modules!
+        if (!SHARED_FUTURE_WAR_SIM.has(gameId)) {
           assert.equal(
             /\/src\/(?:sim|data|render|ui|input|audio|i18n|app|meta)\/|\/src\/(?:config|main)\.js$/.test(imp),
             false,
-            `${full} violates game isolation: non-Red-Alert cartridge imports Red Alert module "${imp}"`,
+            `${full} violates game isolation: independent cartridge "${gameId}" imports Red Alert module "${imp}"`,
           );
         }
       }
@@ -1619,9 +1621,63 @@ test('ARCH-14: Multi-Game Platform Reuse & Strict Game-Cartridge Isolation Law (
   const { GAME_REGISTRY } = await import('../games/registry.js');
   const { validateGameCartridge } = await import('../packages/platform-core/cartridgeContract.js');
   const listed = GAME_REGISTRY.list();
-  assert.ok(listed.length >= 2, 'Expected >=2 registered games in GAME_REGISTRY');
+  assert.ok(listed.length >= 3, 'Expected >=3 registered games in GAME_REGISTRY');
   for (const item of listed) {
     const cart = GAME_REGISTRY.get(item.id);
     assert.ok(validateGameCartridge(cart), `Cartridge "${item.id}" failed contract validation`);
+  }
+});
+
+test('ARCH-15: Channel Apps Isolation (apps/), ModePlugin Star-Rift Decoupling & Multi-Flavor Android Parity', async () => {
+  // 1) Channel apps one-way isolation
+  assert.ok(fs.existsSync('apps/web-game/index.html') && fs.existsSync('apps/web-game/launcher.js'), 'apps/web-game channel app missing');
+  assert.ok(fs.existsSync('apps/arena-studio/index.mjs'), 'apps/arena-studio channel app missing');
+  assert.ok(fs.existsSync('apps/android-apk/flavors.json'), 'apps/android-apk flavors manifest missing');
+
+  for (const full of walkJs('apps/web-game', { recursive: true })) {
+    const src = fs.readFileSync(full, 'utf8');
+    for (const imp of extractImports(src)) {
+      assert.equal(/(?:^|\/)server\//.test(imp), false, `${full} violates channel boundary: web-game must not import server/`);
+    }
+  }
+  for (const full of walkJs('apps/arena-studio', { recursive: true })) {
+    const src = fs.readFileSync(full, 'utf8');
+    for (const imp of extractImports(src)) {
+      assert.equal(/\/src\/(?:render|ui|input|app)\//.test(imp), false, `${full} violates channel boundary: arena-studio must not import browser UI/3D`);
+    }
+  }
+
+  // 2) Core simulation decoupled from hardcoded Star Rift branches via L2 ModePlugin
+  const decoupledSimFiles = [
+    'src/sim/worldCore.js',
+    'src/sim/worldPipeline.js',
+    'src/sim/combat.js',
+    'src/sim/battleObjectives.js',
+    'src/sim/powers.js',
+    'src/sim/rewards.js',
+    'src/sim/doctrines.js',
+  ];
+  for (const rel of decoupledSimFiles) {
+    const raw = fs.readFileSync(rel, 'utf8');
+    const clean = stripComments(raw);
+    assert.equal(/\.rift\b/.test(clean), false, `${rel} regressed hardcoded .rift check (must use world.modePlugin / world.hasFeature)`);
+    for (const imp of extractImports(raw)) {
+      assert.equal(/\.\/rift(?:State)?\.js$/.test(imp), false, `${rel} must not directly import ${imp} (use ModePlugin)`);
+    }
+  }
+
+  // 3) Android flavors.json <-> Gradle build.gradle.kts <-> build.mjs parity
+  const flavorsCfg = JSON.parse(fs.readFileSync('apps/android-apk/flavors.json', 'utf8'));
+  const gradle = fs.readFileSync('android/app/build.gradle.kts', 'utf8');
+  const { GAME_BUILD_PROFILES } = await import('../scripts/build.mjs');
+  const seenAppIds = new Set();
+  for (const gameId of ['red-alert', 'star-rift', 'dune-rts']) {
+    const f = flavorsCfg.flavors[gameId];
+    assert.ok(f, `apps/android-apk/flavors.json missing flavor for "${gameId}"`);
+    assert.ok(GAME_BUILD_PROFILES[gameId], `scripts/build.mjs missing build profile for "${gameId}"`);
+    assert.ok(gradle.includes(`create("${f.gradleFlavor}")`), `build.gradle.kts missing productFlavor "${f.gradleFlavor}"`);
+    assert.ok(gradle.includes(`applicationId = "${f.applicationId}"`), `build.gradle.kts missing applicationId "${f.applicationId}"`);
+    assert.equal(seenAppIds.has(f.applicationId), false, `Duplicate Android applicationId "${f.applicationId}"`);
+    seenAppIds.add(f.applicationId);
   }
 });

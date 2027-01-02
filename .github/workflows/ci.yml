@@ -18,13 +18,15 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Architecture Guardrails (ARCH-1..14) & Kernel Acceptance Tests
+      - name: Architecture Guardrails (ARCH-1..15) & Kernel Acceptance Tests
         run: npm run test:arch
 
       - name: Full Unit & Integration Test Suite
         run: npm test
 
-      - name: Production Static Bundle & Commercial Quality Gate
+      - name: Production Multi-Game Static Bundles & Commercial Quality Gate
         run: |
           npm run build
+          npm run build:rift
+          npm run build:dune
           node .agents/skills/ai-game-forge/scripts/audit_game_quality.mjs --strict

@@ -9,7 +9,6 @@ import { updateHarvester, updatePower } from './economy.js';
 import { effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
 import { updateTacticalStates } from './combatTactics.js';
 import { updateHijackOrder, updateTurretOvercharge } from './tricks.js';
-import { updateRift } from './rift.js';
 import { updatePowersAndCrates } from './powers.js';
 import { updateMines } from './mines.js';
 import { tickRewards } from './rewards.js';
@@ -263,7 +262,7 @@ export function createWorldTickPipeline() {
         if (w.alerts.length && w.tickCount % 5 === 0) {
           w.alerts = w.alerts.filter(a => (a.ttl -= 5) > 0);
         }
-        if (w.rift) updateRift(w);
+        w.modePlugin?.onTick?.(w);
         if (w.tickCount % 6 === 0) w.updateFog();
         if (w.tickCount === 1 || w.tickCount % 300 === 0) w.recordTimelineSample();
         if (w.tickCount % 30 === 0) w.checkWinner();

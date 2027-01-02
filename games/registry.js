@@ -3,10 +3,12 @@
 
 import { createCartridgeRegistry } from '../packages/platform-core/cartridgeContract.js';
 import { RED_ALERT_CARTRIDGE } from './red-alert/cartridge.js';
+import { STAR_RIFT_CARTRIDGE } from './star-rift/cartridge.js';
 import { DUNE_RTS_CARTRIDGE } from './dune-rts/cartridge.js';
 
 export const GAME_REGISTRY = createCartridgeRegistry([
   RED_ALERT_CARTRIDGE,
+  STAR_RIFT_CARTRIDGE,
   DUNE_RTS_CARTRIDGE,
 ]);
 

@@ -73,9 +73,14 @@ log:
     why: 控制引擎/移动 UI/AI 竞技场平台跨游戏复用边界，严格隔离不同游戏卡带，为 Phase 2/3 分渠道打包与多系统内核升级奠定基础
     affected: []
 
+  - date: "2027-01-02"
+    change: Phase 2 星渊裂隙独立卡带化（ModePlugin 解耦核心仿真 + games/star-rift）、渠道应用壳拆分（apps/web-game、apps/arena-studio、apps/android-apk Gradle 多风味）、大厅入口瘦身与按卡带独立静态构建（dune-rts < 1.5MB 零红警包）及 ARCH-15 护栏
+    why: 消除核心仿真层散落的 .rift 侵入分支，实现多游戏独立渠道构建、独立 Android applicationId 并行安装与三卡带统一 Arena 托管
+    affected: []
+
 check:
   view: compact
-  ignore: [examples/, scripts/, test/, android/, release/, packages/, games/, server.py, sw.js]
+  ignore: [examples/, scripts/, test/, android/, release/, packages/, games/, apps/, server.py, sw.js]
   commands:
     - {name: 架构护栏 ARCH-1..13, run: node --test test/arch-guardrails.mjs}
     - {name: 内核可执行验收用例, run: npm run test:acceptance}

@@ -178,7 +178,7 @@ export function applySubFactionDoctrine(world, side, doctrineId) {
     world.flankBonus ??= {};
     world.flankBonus[side] = +((world.flankBonus[side] ?? 0) + spec.flankBonus).toFixed(3);
   }
-  if (spec.bonusCredits && !world.rift) {
+  if (spec.bonusCredits && world.hasFeature?.('doctrines') !== false) {
     world.credits[side] = (world.credits[side] || 0) + spec.bonusCredits;
   }
   // 已有初始重甲也同步获得铁幕钢铁洪流耐久加成
@@ -192,7 +192,7 @@ export function applySubFactionDoctrine(world, side, doctrineId) {
     }
   }
   // 非星核争夺、非战役模式下于主基地旁空投子阵营特色先遣增援
-  if (!world.rift && !world.mode?.campaign && Array.isArray(spec.bonusUnits) && spec.bonusUnits.length) {
+  if (world.hasFeature?.('doctrines') !== false && !world.mode?.campaign && Array.isArray(spec.bonusUnits) && spec.bonusUnits.length) {
     const yard = world.buildingsOf(side).find(b => b.type === 'yard') || world.buildingsOf(side)[0];
     if (yard) {
       const dir = yard.x < world.w / 2 ? 1 : -1;
@@ -392,7 +392,7 @@ export function castDoctrineProtocol(world, side, tx = null, ty = null) {
 }
 
 export function tickDoctrineProtocols(world) {
-  if (!world || world.rift) return;
+  if (!world || world.hasFeature?.('doctrines') === false) return;
   for (const s of world.sideIds || []) {
     if ((world.doctrineCd?.[s] || 0) > 0) world.doctrineCd[s]--;
     if ((world.doctrineActive?.[s] || 0) > 0) world.doctrineActive[s]--;

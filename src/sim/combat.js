@@ -1,8 +1,7 @@
 // 武器、弹道与伤害结算（含开火来源追踪 → 老兵经验/战报统计）
 
-import { BUILDINGS, UNITS, WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES } from '../config.js';
+import { BUILDINGS, UNITS, WEAPONS, DAMAGE_MULT, ECON, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES } from '../config.js';
 import { dist } from './util.js';
-import { addNovaCharge, hasRiftModule } from './riftState.js';
 import { PAINTS } from './roster.js';
 import { entityOnHighGround, damageBridgesInRadius, CRATER_RULES, stampCrater, unitInCraterCover } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
@@ -30,15 +29,8 @@ export function effectiveCooldown(world, e, w) {
   if (e.overclock > 0) mul *= CRATES.overclockCdMul;
   if ((e.level || 0) >= 1) mul *= e.level >= 2 ? 0.84 : 0.92; // 经典红警老兵攻速加成（Lv1 +8% / Lv2 王牌 +16%）
   if ((e.scrapLevel || 0) > 0) mul *= 1 / (1 + e.scrapLevel * TRICK_RULES.scrapFireRatePerLvl);
-  if (world.rift && e.kind === 'unit') {
-    for (const side of world.sideIds) {
-      if (!world.allied(side, e.side) || !hasRiftModule(world, side, 'fireAura')) continue;
-      const hero = world.rift.pilots[side]?.unit;
-      if (hero && !hero.dead && dist(e.x, e.y, hero.x, hero.y) <= 5) {
-        mul *= 1 / 1.2;
-        break;
-      }
-    }
+  if (world.modePlugin?.modifyFireCooldown) {
+    mul = world.modePlugin.modifyFireCooldown(world, e, mul);
   }
   if (e.kind === 'unit') {
     // PR #24+P1-B 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%（O(1) 空间索引查询）
@@ -720,7 +712,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     }
   }
   // 步坦协同实战收益：步兵得装甲掩护 +12% 火力，地面载具得步兵伴随护卫 -10% 承伤
-  if (!opts?.noFlank && !world.rift) {
+  if (!opts?.noFlank && world.hasFeature?.('combinedArms') !== false) {
     if (src?.kind === 'unit' && world.unitDef(src)?.inf && hasCombinedArmsSupport(world, src)) {
       damage *= COMBINED_ARMS_RULES.infDmgMul;
     }
@@ -866,20 +858,8 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
       }
     }
   }
-  if (world.rift && target.kind === 'unit') for (const side of world.sideIds) {
-    const hero = world.rift.pilots[side].unit;
-    if (!hero?.field || !world.allied(side, target.side) || dist(target.x, target.y, hero.x, hero.y) > RIFT.field.radius) continue;
-    const absorbed = damage * RIFT.field.absorb;
-    damage -= absorbed;
-    hero.field.charge = Math.min(RIFT.field.cap, hero.field.charge + absorbed);
-    addNovaCharge(world, side, absorbed * RIFT.nova.absorbRate);
-    if (absorbed >= 4) {
-      world.fx.push({ type: 'absorb', side, x1: target.x, y1: target.y, x2: hero.x, y2: hero.y, ttl: 10, max: 10 });
-    }
-    break;
-  }
-  if (world.rift && src?.type === 'falcon' && damage > 0 && src.side !== target.side) {
-    addNovaCharge(world, src.side, damage * RIFT.nova.dmgRate);
+  if (world.modePlugin?.modifyIncomingDamage) {
+    damage = world.modePlugin.modifyIncomingDamage(world, target, damage, src);
   }
   if (damage > 0) {
     target.lastHitTick = world.tickCount;
