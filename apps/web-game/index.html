@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Future War Platform — Multi-Game RTS Arcade Hub</title>
+<style>
+  :root {
+    --bg: #07111c;
+    --panel: rgba(15, 29, 44, 0.88);
+    --border: rgba(145, 191, 232, 0.24);
+    --accent: #ff8738;
+    --cyan: #59e9ff;
+    --text: #e6f0fa;
+    --muted: #93afc7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 20% 0%, #102740 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif;
+    padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 40px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  header {
+    width: 1080px;
+    max-width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 18px;
+    margin-bottom: 28px;
+  }
+  h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: 0.06em; }
+  h1 small { display: block; font-size: 12px; color: var(--cyan); letter-spacing: 0.16em; margin-top: 4px; font-weight: 600; }
+  .header-meta { color: var(--muted); font-size: 13px; max-width: 440px; line-height: 1.5; }
+  #cartridgeGrid {
+    width: 1080px;
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 20px;
+  }
+  .game-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .game-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--accent);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  }
+  .badge-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .game-id {
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    color: var(--cyan);
+    background: rgba(89, 233, 255, 0.12);
+    border: 1px solid rgba(89, 233, 255, 0.35);
+    border-radius: 999px;
+    padding: 3px 10px;
+  }
+  .game-ver { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }
+  .game-title { margin: 0; font-size: 20px; font-weight: 750; }
+  .game-sub { margin: 0; font-size: 12px; color: var(--muted); }
+  .game-tagline { margin: 0; font-size: 13.5px; line-height: 1.55; color: #c7d9ea; flex: 1; }
+  .cap-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cap-pill {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #cde0f2;
+  }
+  .launch-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-decoration: none;
+    background: linear-gradient(120deg, #ff7e2e, #e84e24);
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 11px 16px;
+    border-radius: 10px;
+    letter-spacing: 0.04em;
+  }
+  .launch-btn:hover { filter: brightness(1.08); }
+  footer {
+    margin-top: 32px;
+    width: 1080px;
+    max-width: 100%;
+    color: var(--muted);
+    font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>未来战争平台<small>MULTI-GAME 3D RTS CARTRIDGE HUB</small></h1>
+    <div class="header-meta">
+      统一 L0–L2 确定性 RTS 平台底座 + 独立隔离游戏卡带。点击任一卡带即可进入对应游戏客户端，或在 Studio 端开启多游戏 AI 直播与 MCP 对战。
+    </div>
+  </header>
+  <main id="cartridgeGrid" aria-live="polite"></main>
+  <footer>
+    <span>Platform Core: packages/platform-core · packages/platform-ui</span>
+    <span>Registry: games/registry.js</span>
+  </footer>
+  <script type="module" src="./launcher.js"></script>
+</body>
+</html>

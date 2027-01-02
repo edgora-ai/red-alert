@@ -330,6 +330,12 @@ export function createLobbyShell(app) {
     const pace = document.querySelector('.grace-btn.active');
     const minutes = matchMinutes(lobby.seats, lobby.limit);
     const modeKeyCur = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+    const moreBadge = document.getElementById('moreModesBadge');
+    if (moreBadge) {
+      const inMore = ['rift', 'apex', 'blitz', 'standoff', 'neutral'].includes(modeKeyCur);
+      const entry = d.modes?.[modeKeyCur];
+      moreBadge.textContent = inMore ? (Array.isArray(entry) ? entry[0] : (entry || modeKeyCur)) : '';
+    }
     document.getElementById('modeDesc').textContent = getLang() === 'en'
       ? (activeMission ? `${d.missions[activeMission.id][0]} · ${d.missions[activeMission.id][1]} — ${d.missions[activeMission.id][3]}` : (d.modeDescs[modeKeyCur] || mode.desc))
       : activeMission ? `${activeMission.act}《${activeMission.name}》· ${activeMission.desc}`
@@ -479,7 +485,8 @@ export function createLobbyShell(app) {
       }
       return null;
     };
-    const modeParam = params.get('mode');
+    const defaultModeBoot = typeof window !== 'undefined' ? window.__DEFAULT_GAME_MODE__ : null;
+    const modeParam = params.get('mode') || defaultModeBoot;
     const missionParam = params.get('mission');
     const missionBtn = findBtnByData('.mission-btn[data-mission]', 'mission', missionParam);
     const modeBtn = findBtnByData('.mode-btn[data-mode]', 'mode', modeParam);
@@ -487,6 +494,7 @@ export function createLobbyShell(app) {
       document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
       missionBtn.click();
     } else if (modeBtn) {
+      if (modeBtn.closest('#moreModes')) document.getElementById('moreModes')?.setAttribute('open', '');
       modeBtn.click();
     } else if (isDemo || params.has('ff')) {
       document.querySelector('[data-mode="classic"]')?.click();

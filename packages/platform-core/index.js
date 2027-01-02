@@ -14,6 +14,7 @@ export * from '../../src/engine/minimapCore.js';
 export * from '../../src/engine/rtsSelectionInput.js';
 export * from '../../src/engine/manualRenderer.js';
 export * from '../../src/engine/tetherSystem.js';
+export * from '../../src/engine/modePlugin.js';
 export * from '../../src/platform/storage.js';
 export * from '../../src/platform/runtime.js';
 export * from '../../src/net/lanClient.js';

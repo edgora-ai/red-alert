@@ -56,14 +56,17 @@ window.addEventListener('error', () => {
         <button class="diff-btn mode-btn mode-featured active" data-mode="classic"><b>经典遭遇战</b><small>基地对抗</small></button>
         <button class="diff-btn mode-btn mode-featured mode-campaign" data-mode="campaign"><b>剧情战役</b><small>史诗行动</small></button>
         <button class="diff-btn mode-btn mode-featured mode-survival" data-mode="survival"><b>无尽生存</b><small>肉鸽守城</small></button>
-        <button class="diff-btn mode-btn mode-featured" data-mode="rift"><b>星核争夺</b><small>占点竞技</small></button>
       </div>
-      <div class="diff-row modes-sub">
-        <button class="diff-btn mode-btn mode-apex" data-mode="apex">机甲</button>
-        <button class="diff-btn mode-btn" data-mode="blitz">闪电</button>
-        <button class="diff-btn mode-btn" data-mode="standoff">重装</button>
-        <button class="diff-btn mode-btn" data-mode="neutral">中立</button>
-      </div>
+      <details id="moreModes" class="more-modes">
+        <summary><span data-i18n="moreModesLabel">更多模式 · 星渊裂隙 / 机甲 / 闪电</span><span id="moreModesBadge"></span></summary>
+        <div class="diff-row modes-sub">
+          <button class="diff-btn mode-btn mode-rift" data-mode="rift">星核争夺</button>
+          <button class="diff-btn mode-btn mode-apex" data-mode="apex">机甲</button>
+          <button class="diff-btn mode-btn" data-mode="blitz">闪电</button>
+          <button class="diff-btn mode-btn" data-mode="standoff">重装</button>
+          <button class="diff-btn mode-btn" data-mode="neutral">中立</button>
+        </div>
+      </details>
       <div id="campaignPicker" hidden>
         <div class="diff-label"><span data-i18n="secCampaign">战役行动简报</span></div>
         <div class="diff-row campaigns">

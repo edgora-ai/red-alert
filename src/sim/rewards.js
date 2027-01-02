@@ -175,7 +175,7 @@ export function offerTacticalChoice(world, title, subtitle, options = null, side
 }
 
 export function onRewardKill(world, victim, killer) {
-  if (world.winner || world.rift) return;
+  if (world.winner || world.hasFeature?.('rewards') === false) return;
   if (!killer || !world.isHumanSeat(killer.side) || !world.hostile(killer.side, victim.side)) return;
   const side = killer.side;
   const r = rewardOf(world, side);
@@ -218,7 +218,7 @@ export function onRewardKill(world, victim, killer) {
   addSurge(world, surgeGain, victim.x, victim.y, side);
 
   // 3) 非星核模式战中里程碑三选一（10 杀 / 25 杀；战役由剧本掌控，无尽生存由每波清场掌控）
-  if (!world.rift && !world.mode?.campaign && !world.mode?.survival && !r.pendingChoice) {
+  if (world.hasFeature?.('rewards') !== false && !world.mode?.campaign && !world.mode?.survival && !r.pendingChoice) {
     const kills = world.stats[side]?.kills || 0;
     for (const ms of [10, 25]) {
       if (kills >= ms && !r.milestonesDone.has(ms)) {
@@ -449,7 +449,7 @@ export function pickTacticalChoice(world, side, choiceId) {
 }
 
 export function maybeTriggerLastStand(world, target, attacker) {
-  if (!world || world.winner || world.rift || world.mode?.campaign || world.mode?.survival) return false;
+  if (!world || world.winner || world.hasFeature?.('lastStand') === false || world.mode?.campaign || world.mode?.survival) return false;
   if (!target || target.dead || target.kind !== 'building' || !isCommandHub(target)) return false;
   if (target.hp <= 0 || target.hp > target.maxHp * 0.35) return false;
   if (!attacker || !world.hostile(target.side, attacker.side)) return false;

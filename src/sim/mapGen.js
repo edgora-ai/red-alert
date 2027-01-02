@@ -4,7 +4,7 @@
 import { T, MAP_W, MAP_H, UNITS, BUILDINGS, ECON, TICK_RATE, RIFT, GAME_MODES, CRATES, TERRAIN_RULES } from "../config.js";
 import { nearestOpen } from "./pathfind.js";
 import { SPAWNS } from "./roster.js";
-import { initRift } from "./rift.js";
+import { RIFT_MODE_PLUGIN } from "./riftPlugin.js";
 import { clearHighPlateau, placeNeutralStructure, findNearestDeployFootprint } from "./terrainOps.js";
 import { isCommandHub } from "../data/entityTraits.js";
 import { World } from "./worldCore.js";
@@ -245,11 +245,9 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
     }
   }
   if (mode.rift) {
-    w.nextCrateAt = Infinity;
-    initRift(w);
-  } else {
-    w.nextCrateAt = CRATES.firstAt;
+    w.setModePlugin(RIFT_MODE_PLUGIN);
   }
+  w.nextCrateAt = w.hasFeature('crates') ? CRATES.firstAt : Infinity;
 
   w.updateFog();
   return w;

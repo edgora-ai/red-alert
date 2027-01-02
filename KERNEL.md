@@ -54,3 +54,4 @@ _（无）_
 | 2026-12-31 | 建立双系统内核地图（rts_core + live_arena）并完成 server/ 后端分层与 ARCH-13 护栏落地 | 将 9.2 万行单仓清晰划界为可复用 RTS 引擎系统与直播演播室系统，防止后端上帝文件与隐式状态漂移 |  |
 | 2026-12-31 | 安全加固（默认 127.0.0.1 绑定、双层写鉴权、Origin-CSRF/CORS 收紧、活跃房间上限、WS 防劫持、出站 SSRF 防护与观众记忆上限）+ 自动发现测试入口 scripts/run-tests.mjs 接入全部内核验收用例；登记 K4 拆分观察名单（src/render/equipmentModels.js、server/arena/arenaManager.mjs） | 闭环多角色深审安全与测试工程发现，防止远端未授权写/跨站攻击/房间耗尽与测试漏跑，同时提前追踪接近行数红线的热文件 |  |
 | 2027-01-02 | Phase 1 平台层与多游戏卡带拆分（新增 packages/platform-core、packages/platform-ui、games/red-alert、games/dune-rts、games/registry.js 与 server/arena/arenaGameHost.mjs，落地 ARCH-14 跨游戏禁引与平台单向依赖护栏） | 控制引擎/移动 UI/AI 竞技场平台跨游戏复用边界，严格隔离不同游戏卡带，为 Phase 2/3 分渠道打包与多系统内核升级奠定基础 |  |
+| 2027-01-02 | Phase 2 星渊裂隙独立卡带化（ModePlugin 解耦核心仿真 + games/star-rift）、渠道应用壳拆分（apps/web-game、apps/arena-studio、apps/android-apk Gradle 多风味）、大厅入口瘦身与按卡带独立静态构建（dune-rts < 1.5MB 零红警包）及 ARCH-15 护栏 | 消除核心仿真层散落的 .rift 侵入分支，实现多游戏独立渠道构建、独立 Android applicationId 并行安装与三卡带统一 Arena 托管 |  |

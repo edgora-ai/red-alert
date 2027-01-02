@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "defaultGame": "red-alert",
+  "flavors": {
+    "red-alert": {
+      "gradleFlavor": "redAlert",
+      "gradleTaskPrefix": "RedAlert",
+      "applicationId": "com.futurewar.redalert",
+      "appName": "未来战争 Future War",
+      "apkFileName": "FutureWar-Android.apk",
+      "aabFileName": "FutureWar-Android.aab",
+      "distDir": "dist",
+      "budgetMb": 8.0
+    },
+    "star-rift": {
+      "gradleFlavor": "starRift",
+      "gradleTaskPrefix": "StarRift",
+      "applicationId": "com.futurewar.starrift",
+      "appName": "星渊裂隙 Star Rift",
+      "apkFileName": "StarRift-Android.apk",
+      "aabFileName": "StarRift-Android.aab",
+      "distDir": "dist-star-rift",
+      "budgetMb": 8.0
+    },
+    "dune-rts": {
+      "gradleFlavor": "duneRts",
+      "gradleTaskPrefix": "DuneRts",
+      "applicationId": "com.futurewar.dunerts",
+      "appName": "沙丘：香料边境",
+      "apkFileName": "DuneRts-Android.apk",
+      "aabFileName": "DuneRts-Android.aab",
+      "distDir": "dist-dune-rts",
+      "budgetMb": 1.5
+    }
+  }
+}

@@ -2,7 +2,7 @@
 // Orchestrates L2 CommandRegistry, SystemPipeline, and EventBus across modular sim subsystems.
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, WEAPONS, ECON, VET, TICK_RATE, RIFT, UNIT_SKILLS, TERRAIN_RULES,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, WEAPONS, ECON, VET, TICK_RATE, UNIT_SKILLS, TERRAIN_RULES,
 } from "../config.js";
 import { mulberry32, dist, clamp } from "./util.js";
 import { nearestOpen } from "./pathfind.js";
@@ -12,7 +12,6 @@ import { canTargetLayer, splashDamage } from "./combat.js";
 import { cleanseRepairDebuffs } from "./combatTactics.js";
 import { forEachInRadius, indexEntity } from "./spatial.js";
 import { awardAceBounty } from "./tricks.js";
-import { onRiftKill } from "./rift.js";
 import { initPowers } from "./powers.js";
 import { initMines } from "./mines.js";
 import { initRewards, onRewardKill, maybeTriggerLastStand } from "./rewards.js";
@@ -40,6 +39,7 @@ import {
   pickGroupVoiceClass,
 } from "../data/entityTraits.js";
 import { createEventBus } from "../engine/eventBus.js";
+import { resolveModeFeatures } from "../engine/modePlugin.js";
 import { createRedAlertCommands } from "./commandHandlers.js";
 import { createWorldTickPipeline } from "./worldPipeline.js";
 import * as prod from "./production.js";
@@ -109,6 +109,8 @@ export class World {
     this.buildLog = [];                     // V121 科技攀升与建造时序里程碑日志（战后双方 Build Order 复盘对比）
     this.combatLog = [];                    // Agent Arena V2 确定性战报事件环形队列（按迷雾严格过滤）
     this._deadPos = new Map();              // 阵亡目标最后坐标缓存（供 attack 目标刚爆时自动降级 attackmove）
+    this.modePlugin = null;
+    this.modeFeatures = resolveModeFeatures(null);
     initPowers(this);
     initMines(this);
     initRewards(this);
@@ -120,6 +122,17 @@ export class World {
     this.pipeline = createWorldTickPipeline();
     this.bus = createEventBus({ maxHistory: 64 });
     this.queries = createSimQueries(this);
+  }
+
+  hasFeature(key) {
+    return this.modeFeatures?.[key] !== false;
+  }
+
+  setModePlugin(plugin) {
+    this.modePlugin = plugin || null;
+    this.modeFeatures = resolveModeFeatures(this.modePlugin);
+    if (this.modePlugin?.init) this.modePlugin.init(this);
+    return this.modePlugin;
   }
 
   recordCombatEvent(ev) {
@@ -379,9 +392,7 @@ export class World {
   killEntity(e, killer = null) {
     if (e.dead) return;
     e.dead = true;
-    if (this.rift?.pilots[e.side]?.unit === e) {
-      this.rift.pilots[e.side] = { respawnAt: this.tickCount + RIFT.respawn };
-    }
+    this.modePlugin?.onEntityRemoved?.(this, e);
     if (e.kind === 'building') {
       if (isTechUplink(e) && this._spatial) this._spatial.uplinkDirty = true;
       if (e.garrison?.length) evacuateGarrison(this, e.side, e, true);
@@ -523,7 +534,7 @@ export class World {
       }
       awardAceBounty(this, e, killer);
       if (realActor) onCombatKillBond(this, killer, e);
-      if (this.rift) onRiftKill(this, e, killer);
+      this.modePlugin?.onHostileKill?.(this, e, killer);
       onRewardKill(this, e, killer);
     }
     onSurvivalKill(this, e, killer);
@@ -964,12 +975,12 @@ export class World {
         this.landmarkDom = null;
       }
     }
-    const scored = this.teams.find(team => this.rift?.score[team] >= RIFT.goal);
-    if (!this.winner && (scored || teams.size <= 1)) {
-      this.winner = scored ?? teams.values().next().value ?? 'draw';
-      this.winReason = scored ? '星核达标' : '歼灭';
+    const pluginWin = this.modePlugin?.checkVictory?.(this, teams) || null;
+    if (!this.winner && (pluginWin || teams.size <= 1)) {
+      this.winner = pluginWin ? pluginWin.winner : (teams.values().next().value ?? 'draw');
+      this.winReason = pluginWin ? pluginWin.reason : '歼灭';
     } else if (!this.winner && this.timeLimit && this.tickCount >= this.timeLimit) {
-      const compare = (left, right) => (this.rift ? this.rift.score[right] - this.rift.score[left] : 0)
+      const compare = (left, right) => (this.modePlugin?.compareTimeout?.(this, left, right) || 0)
         || this.teamValue(right) - this.teamValue(left);
       const [best, second] = [...teams].sort(compare);
       this.winner = compare(best, second) ? best : 'draw';
@@ -1048,7 +1059,7 @@ export class World {
 
   // V51 经典遭遇战 7:00 决战破局时刻（资源倍增 + 移速提振 + 超武充能提速 + 中场高额补给空投，杜绝 20 分钟乌龟平局）
   triggerOverdrivePhase() {
-    if (this.overdrivePhase || this.rift || this.mode?.survival || this.mode?.campaign) return;
+    if (this.overdrivePhase || !this.hasFeature('overdrive') || this.mode?.survival || this.mode?.campaign) return;
     this.overdrivePhase = true;
     for (const s of this.sideIds) {
       if (this.upgrades[s]) this.upgrades[s].mine = +((this.upgrades[s].mine || 1) * 1.6).toFixed(3);

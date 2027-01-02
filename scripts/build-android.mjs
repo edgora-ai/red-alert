@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// One-command Future War Android High-Performance APK Builder
+// One-command Multi-Game Android High-Performance APK Builder (Gradle Product Flavors)
 // Usage:
-//   node scripts/build-android.mjs              (build signed debug APK -> release/FutureWar-Android.apk)
-//   node scripts/build-android.mjs --release    (build release APK -> release/FutureWar-Android.apk)
-//   node scripts/build-android.mjs --install    (build + adb install -r + launch on USB Android device)
-//   node scripts/build-android.mjs --sync-only  (sync dist/ -> android/app/src/main/assets/www/ only)
+//   node scripts/build-android.mjs                          (red-alert debug APK -> release/FutureWar-Android.apk)
+//   node scripts/build-android.mjs --release                (red-alert release APK)
+//   node scripts/build-android.mjs --game=star-rift --release  (star-rift release APK -> release/StarRift-Android.apk)
+//   node scripts/build-android.mjs --game=dune-rts --release   (dune-rts standalone <1.5MB APK -> release/DuneRts-Android.apk)
+//   node scripts/build-android.mjs --install                (build + adb install -r + launch on USB Android device)
+//   node scripts/build-android.mjs --sync-only              (sync dist/ -> android/app/src/<flavor>/assets/www/ only)
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -17,14 +19,27 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = join(ROOT, 'dist');
+const FLAVORS_CFG = JSON.parse(readFileSync(join(ROOT, 'apps', 'android-apk', 'flavors.json'), 'utf8'));
+const rawArgv = process.argv.slice(2);
+const args = new Set(rawArgv);
+let gameId = FLAVORS_CFG.defaultGame || 'red-alert';
+for (let i = 0; i < rawArgv.length; i++) {
+  if (rawArgv[i].startsWith('--game=')) gameId = rawArgv[i].slice('--game='.length);
+  else if (rawArgv[i] === '--game' && rawArgv[i + 1]) gameId = rawArgv[++i];
+}
+const FLAVOR = FLAVORS_CFG.flavors[gameId];
+if (!FLAVOR) {
+  throw new Error(`未知 Android 游戏卡带 "${gameId}"，可选: ${Object.keys(FLAVORS_CFG.flavors).join(', ')}`);
+}
+
+const DIST = join(ROOT, FLAVOR.distDir);
 const ANDROID_DIR = join(ROOT, 'android');
-const WWW_DIR = join(ANDROID_DIR, 'app', 'src', 'main', 'assets', 'www');
+const MAIN_WWW_DIR = join(ANDROID_DIR, 'app', 'src', 'main', 'assets', 'www');
+const WWW_DIR = join(ANDROID_DIR, 'app', 'src', FLAVOR.gradleFlavor, 'assets', 'www');
 const RELEASE_DIR = join(ROOT, 'release');
-const OUT_APK = join(RELEASE_DIR, 'FutureWar-Android.apk');
+const OUT_APK = join(RELEASE_DIR, FLAVOR.apkFileName);
 const CACHE_ROOT = join(homedir(), '.cache', 'futurewar-android');
 
-const args = new Set(process.argv.slice(2));
 const isAab = args.has('--aab');
 const isRelease = args.has('--release') || isAab;
 const allowDebugSign = args.has('--allow-debug-sign');
@@ -197,10 +212,12 @@ function resolveGradleBin() {
   throw new Error('未找到 gradle 命令，请先安装: brew install gradle');
 }
 
-console.log('[android] Step 1/4: Building offline web bundle (dist/)...');
-run(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT });
+console.log(`[android] Step 1/4: Building offline web bundle for "${gameId}" (${FLAVOR.distDir}/)...`);
+run(process.execPath, [join(ROOT, 'scripts', 'build.mjs'), `--game=${gameId}`], { cwd: ROOT });
 
-console.log('[android] Step 2/4: Syncing dist/ -> android/app/src/main/assets/www/ ...');
+console.log(`[android] Step 2/4: Syncing ${FLAVOR.distDir}/ -> android/app/src/${FLAVOR.gradleFlavor}/assets/www/ ...`);
+// Ensure no stale shared main/assets/www leaks into non-Red-Alert game APKs
+rmSync(MAIN_WWW_DIR, { recursive: true, force: true });
 rmSync(WWW_DIR, { recursive: true, force: true });
 mkdirSync(WWW_DIR, { recursive: true });
 const APK_SKIP_FILES = new Set(['sw.js', 'manifest.webmanifest', 'build-info.json']);
@@ -259,22 +276,24 @@ if (isRelease && !process.env.RELEASE_STORE_FILE && !allowDebugSign) {
 }
 if (allowDebugSign) buildEnv.ALLOW_DEBUG_RELEASE_SIGN = '1';
 const gradleCmd = resolveGradleBin();
-const task = isAab ? ':app:bundleRelease' : (isRelease ? ':app:assembleRelease' : ':app:assembleDebug');
+const prefix = FLAVOR.gradleTaskPrefix;
+const task = isAab ? `:app:bundle${prefix}Release` : (isRelease ? `:app:assemble${prefix}Release` : `:app:assemble${prefix}Debug`);
 console.log(`[android] Step 3/4: Compiling signed Android ${isAab ? 'AAB' : 'APK'} (${task} via ${gradleCmd})...`);
 run(gradleCmd, [task, '--no-daemon', ...gradleProxyArgs], { cwd: ANDROID_DIR, env: buildEnv });
 
+const flv = FLAVOR.gradleFlavor;
 const builtArtifact = isAab
-  ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
+  ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'bundle', `${flv}Release`, `app-${flv}-release.aab`)
   : (isRelease
-    ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
-    : join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'));
+    ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', flv, 'release', `app-${flv}-release.apk`)
+    : join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', flv, 'debug', `app-${flv}-debug.apk`));
 
 if (!existsSync(builtArtifact)) {
   throw new Error(`Android 输出未找到: ${builtArtifact}`);
 }
 
 mkdirSync(RELEASE_DIR, { recursive: true });
-const outArtifact = isAab ? join(RELEASE_DIR, 'FutureWar-Android.aab') : OUT_APK;
+const outArtifact = isAab ? join(RELEASE_DIR, FLAVOR.aabFileName) : OUT_APK;
 cpSync(builtArtifact, outArtifact);
 
 const bytes = readFileSync(outArtifact);
@@ -295,5 +314,5 @@ if (shouldInstall) {
   if (!adb) throw new Error('未找到 adb 命令');
   console.log('[android] Installing APK onto connected USB Android device...');
   run(adb, ['install', '-r', OUT_APK], { env: buildEnv });
-  run(adb, ['shell', 'monkey', '-p', 'com.futurewar.redalert', '-c', 'android.intent.category.LAUNCHER', '1'], { env: buildEnv });
+  run(adb, ['shell', 'monkey', '-p', FLAVOR.applicationId, '-c', 'android.intent.category.LAUNCHER', '1'], { env: buildEnv });
 }

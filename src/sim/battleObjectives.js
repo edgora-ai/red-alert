@@ -26,7 +26,7 @@ export const OBJECTIVE_REWARDS = [
 ];
 
 export function initObjectives(world) {
-  const enabled = !world.rift && !world.mode?.campaign && !world.mode?.survival;
+  const enabled = world.hasFeature?.('objectives') !== false && !world.mode?.campaign && !world.mode?.survival;
   world.activeObjective = null;
   world.nextObjectiveAt = enabled ? OBJECTIVE_RULES.firstAt : Infinity;
   world._nextObjectiveId = 1;
@@ -169,7 +169,7 @@ export function grantObjectiveReward(world, side, obj) {
 }
 
 export function tickEndgameSweep(world) {
-  if (!world || world.winner || world.rift || world.mode?.campaign || world.mode?.survival) return;
+  if (!world || world.winner || world.hasFeature?.('endgameSweep') === false || world.mode?.campaign || world.mode?.survival) return;
   if (world.tickCount < 90 * TICK_RATE || world.tickCount % (15 * TICK_RATE) !== 0) return;
   const activeSides = (world.sideIds || []).filter(s => !world.eliminated?.has(s));
   if (activeSides.length < 2) return;
@@ -202,7 +202,7 @@ export function tickEndgameSweep(world) {
 }
 
 export function tickObjectives(world) {
-  if (!world || world.winner || world.rift || world.mode?.campaign || world.mode?.survival) return;
+  if (!world || world.winner || world.hasFeature?.('objectives') === false || world.mode?.campaign || world.mode?.survival) return;
   tickEndgameSweep(world);
   if (!world.activeObjective) {
     if (world.tickCount >= (world.nextObjectiveAt ?? Infinity)) {
