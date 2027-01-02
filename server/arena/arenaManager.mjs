@@ -45,6 +45,7 @@ import {
   isCustomCartridgeRoom,
   createCustomCartridgeRoom,
   advanceCustomCartridgeRoom,
+  buildRematchSpec,
   serializeCustomCartridgeSummary,
 } from './arenaGameHost.mjs';
 
@@ -294,8 +295,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     const teamKey = winSeat?.team ?? (w.winner === 'player' ? 1 : 2);
     room.series ??= { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } };
     room.series.winsByTeam[teamKey] = (room.series.winsByTeam[teamKey] || 0) + 1;
-    tickBroadcastDirector(room);
-    settleRoomAudienceOnMatchEnd(room, makeAudienceCtx());
+    if (!isCustomCartridgeRoom(room)) {
+      tickBroadcastDirector(room);
+      settleRoomAudienceOnMatchEnd(room, makeAudienceCtx());
+    }
   }
 
   function advanceTicks(room, count = 1) {
@@ -303,7 +306,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       const tick = advanceCustomCartridgeRoom(room, count, (seat, plan) => {
         submitActions(room.id, { side: seat.side, token: seat.token, thought: plan.thought || '', actions: plan.actions, deferBroadcast: true });
       });
-      if (room.match.world.winner) room.status = ROOM_STATUS.ENDED;
+      if (room.match.world.winner) {
+        room.status = ROOM_STATUS.ENDED;
+        recordSeriesWinIfEnded(room);
+      }
       return tick;
     }
     const w = room.match.world;
@@ -632,7 +638,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return {
       matchId: room.id,
       side: seat.side,
-      faction: seat.faction === 'enemy' ? 'soviet' : 'allied',
+      faction: seat.faction === 'enemy' ? 'soviet' : seat.faction === 'player' ? 'allied' : seat.faction,
       rawFaction: seat.faction,
       team: seat.team,
       token: seat.token,
@@ -782,9 +788,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     if (!seat || (seat.role === 'ai' && !allowSystem && !SYSTEM_AUDIENCE_CMDS.has(cmd.type))) return false;
     const w = room.match.world;
     if (w.winner) return false;
-    const res = w.issueCommand(side, cmd);
-    const ok = res !== false;
+    const ok = isCustomCartridgeRoom(room) && cmd.type === 'resign'
+      ? ((room.adapter.executeActions(w, side, [cmd])?.appliedCount || 0) > 0)
+      : (w.issueCommand(side, cmd) !== false);
     if (ok) {
+      if (w.winner) { room.status = ROOM_STATUS.ENDED; recordSeriesWinIfEnded(room); }
       const entry = { seq: ++room.cmdSeq, tick: w.tickCount, side, cmd };
       room.commandLog.push(entry);
       if (room.commandLog.length > 12000) room.commandLog.splice(0, room.commandLog.length - 12000);
@@ -843,30 +851,15 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     if (action === 'rematch') {
       recordSeriesWinIfEnded(room);
       const prevSeries = room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } };
-      const hadDoctrines = room.seatMeta.some(s => !!s.doctrine);
-      const nextSeats = room.seatMeta.map(s => {
-        const nextFac = swapFactions ? (s.faction === 'enemy' ? 'player' : 'enemy') : s.faction;
-        const nextCol = swapFactions && (s.color === 'player' || s.color === 'enemy')
-          ? (s.color === 'player' ? 'enemy' : 'player')
-          : s.color;
-        return {
-          role: s.role,
-          controller: s.controller,
-          difficulty: room.config.seats?.find((_, i) => room.seatMeta[i]?.side === s.side)?.difficulty || 'normal',
-          faction: nextFac,
-          team: s.team,
-          color: nextCol,
-          agentName: s.demoBot ? undefined : s.agentName,
-        };
-      });
-      const demoBotSides = new Set(room.seatMeta.filter(s => s.demoBot).map(s => s.side));
       const hasExternalAgent = room.seatMeta.some(s => s.controller === 'agent' && !s.demoBot);
-      const mapOrder = ['plains', 'urban', 'river', 'arctic', 'maze', 'standard'];
-      const curIdx = mapOrder.indexOf(room.config.map);
-      const nextMap = rotateMap
-        ? mapOrder[(curIdx >= 0 ? curIdx + 1 : 0) % mapOrder.length]
-        : room.config.map;
+      const hadDoctrines = !isCustomCartridgeRoom(room) && room.seatMeta.some(s => !!s.doctrine);
+      const { nextMap, nextSeats, demoBotSides } = buildRematchSpec(room, {
+        swapFactions,
+        rotateMap,
+        defaultMaps: ['plains', 'urban', 'river', 'arctic', 'maze', 'standard'],
+      });
       const nextRoom = createMatchRoom({
+        gameId: room.gameId || 'red-alert',
         preset: room.preset,
         map: nextMap,
         modeKey: room.config.modeKey,
@@ -899,7 +892,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       }
       if (isCustomCartridgeRoom(room)) {
         room.adapter.executeActions(w, side, [{ type: 'resign' }]);
-        if (w.winner) room.status = ROOM_STATUS.ENDED;
+        if (w.winner) {
+          room.status = ROOM_STATUS.ENDED;
+          recordSeriesWinIfEnded(room);
+        }
       } else {
         submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
         recordThought(room, side, '🏳 Resigned from match');
@@ -925,9 +921,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     const room = getMatchRoom(matchId);
     if (!room) return null;
     const w = room.match.world;
+    const custom = isCustomCartridgeRoom(room);
     return {
       type: 'arena_sync',
       matchId: room.id,
+      gameId: room.gameId || 'red-alert',
       title: room.title,
       preset: room.preset,
       status: room.status,
@@ -937,10 +935,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       stepMode: room.stepMode,
       config: room.config,
       tick: w.tickCount,
-      hash: computeWorldHash(w),
+      hash: custom ? room.adapter.computeHash(w) : computeWorldHash(w),
       winner: w.winner || null,
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
-      audience: serializeAudienceState(room, activeViewerStore, activeLeaderboardStore),
+      audience: custom ? null : serializeAudienceState(room, activeViewerStore, activeLeaderboardStore),
       seats: room.seatMeta.map(s => ({
         side: s.side,
         slot: s.slot,

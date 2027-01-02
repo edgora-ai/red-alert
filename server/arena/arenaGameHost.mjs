@@ -117,7 +117,9 @@ export function createCustomCartridgeRoom({ cartridge, adapter, opts = {}, id, m
     minPaceSpeed: 0.45,
     stepMode: !!opts.stepMode,
     config: created.config,
-    series: { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
+    series: opts.series
+      ? { gameNo: Number(opts.series.gameNo) || 1, winsByTeam: { 1: 0, 2: 0, ...(opts.series.winsByTeam || {}) } }
+      : { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
     _seriesCounted: false,
     audienceEnabled: false,
     suddenDeathEnabled: false,
@@ -157,6 +159,38 @@ export function advanceCustomCartridgeRoom(room, count = 1, onDemoAction = null)
   return w.tickCount;
 }
 
+export function buildRematchSpec(room, { swapFactions = false, rotateMap = false, defaultMaps = null } = {}) {
+  const maps = Array.isArray(room.adapter?.maps) && room.adapter.maps.length
+    ? room.adapter.maps
+    : (Array.isArray(defaultMaps) && defaultMaps.length ? defaultMaps : [room.config?.map || 'standard']);
+  const curIdx = maps.indexOf(room.config?.map);
+  const nextMap = rotateMap ? maps[(curIdx >= 0 ? curIdx + 1 : 0) % maps.length] : (room.config?.map || maps[0]);
+  const isRedBlue = room.seatMeta.every(s => s.faction === 'player' || s.faction === 'enemy');
+  const shouldSwapControllers = swapFactions && !isRedBlue && room.seatMeta.length === 2;
+  const demoBotSides = new Set();
+  const nextSeats = room.seatMeta.map((s, idx) => {
+    const src = shouldSwapControllers ? room.seatMeta[1 - idx] : s;
+    const srcCfg = room.config?.seats?.[shouldSwapControllers ? 1 - idx : idx];
+    const nextFac = (swapFactions && isRedBlue) ? (s.faction === 'enemy' ? 'player' : 'enemy') : s.faction;
+    const nextCol = (swapFactions && isRedBlue && (s.color === 'player' || s.color === 'enemy'))
+      ? (s.color === 'player' ? 'enemy' : 'player')
+      : s.color;
+    if (src.demoBot) demoBotSides.add(s.side);
+    return {
+      side: s.side,
+      role: src.role,
+      controller: src.controller,
+      difficulty: srcCfg?.difficulty || 'normal',
+      faction: nextFac,
+      team: s.team,
+      color: nextCol,
+      spawn: Number.isInteger(srcCfg?.spawn) ? srcCfg.spawn : 0,
+      agentName: src.demoBot ? undefined : src.agentName,
+    };
+  });
+  return { nextMap, nextSeats, demoBotSides };
+}
+
 export function serializeCustomCartridgeSummary(room, urls) {
   const w = room.match.world;
   const tickRate = room.adapter.tickRate || 30;
@@ -178,6 +212,7 @@ export function serializeCustomCartridgeSummary(room, urls) {
     map: room.config?.map || room.adapter.defaultMap,
     modeKey: room.config?.modeKey || room.adapter.defaultMode,
     seed: room.config?.seed || 10191,
+    series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
     seats: room.seatMeta.map(s => ({
       side: s.side,
       slot: s.slot,

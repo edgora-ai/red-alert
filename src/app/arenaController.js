@@ -480,6 +480,16 @@ export function createArenaController(app) {
 
   function handleSync(sync) {
     if (!active || sync.matchId !== matchId) return;
+    const syncGameId = sync.gameId || sync.config?.gameId || 'red-alert';
+    if (syncGameId !== 'red-alert' && syncGameId !== 'star-rift') {
+      const msg = isEn()
+        ? `Match [${sync.matchId}] is for "${syncGameId}" — open its dedicated client.`
+        : `对局 [${sync.matchId}] 属于「${syncGameId}」，请使用对应独立客户端观战或参战。`;
+      stop();
+      if (app.world) app.world.messages.push({ side: app.world.localSide, text: `⚠ ${msg}`, ttl: 300 });
+      else app.showFatal?.(msg);
+      return;
+    }
     const cfg = sync.config || {};
     const modeKey = cfg.modeKey || 'classic';
     const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;

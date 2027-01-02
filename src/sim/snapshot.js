@@ -1,8 +1,9 @@
 // PR #16 确定性局内快存 / 读档快照系统（纯模拟层，无 DOM 依赖，支持刷新续局与本地战局恢复）
 
-import { GAME_MODES, T, TICK_RATE } from '../config.js';
+import { GAME_MODES, T, TICK_RATE, resolveModeKey as normalizeModeKey } from '../config.js';
 import { createStorageAdapter } from '../platform/storage.js';
 import { createMatch } from './match.js';
+import { SURVIVAL_DIFF_CONFIG } from './survival.js';
 import { updatePower } from './economy.js';
 import { AI_PERSONALITIES } from './ai.js';
 
@@ -106,6 +107,7 @@ export function serializeMatch(match, camera = null, uiState = null) {
   } : null;
 
   const survival = match.survival ? {
+    difficulty: match.survival.difficulty || 'normal',
     wave: match.survival.wave,
     wavesCleared: match.survival.wavesCleared,
     phase: match.survival.phase,
@@ -301,7 +303,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
 
 export function deserializeMatch(snap) {
   if (!snap || snap.v !== SNAPSHOT_VERSION || !Array.isArray(snap.entities)) return null;
-  const mode = GAME_MODES[snap.modeKey] || GAME_MODES.classic;
+  const resolvedModeKey = normalizeModeKey(snap.modeKey || 'classic');
+  const mode = GAME_MODES[resolvedModeKey] || GAME_MODES.classic;
   const match = createMatch({
     seed: snap.seed ?? 2333,
     map: snap.mapType || 'standard',
@@ -421,7 +424,13 @@ export function deserializeMatch(snap) {
   w.xpBonusMul = snap.xpBonusMul ? clonePlain(snap.xpBonusMul) : null;
   if (Array.isArray(snap.fallenHeroes)) w.fallenHeroes = clonePlain(snap.fallenHeroes);
   if (Array.isArray(snap.chronicle)) w.chronicle = clonePlain(snap.chronicle);
+  w.dailyChallenge = snap.dailyChallenge ? clonePlain(snap.dailyChallenge) : null;
   if (snap.survival && match.survival) {
+    const savedDiff = w.dailyChallenge
+      ? 'normal'
+      : (snap.survival.difficulty || snap.survivalState?.difficulty || match.survival.difficulty || 'normal');
+    match.survival.difficulty = Object.hasOwn(SURVIVAL_DIFF_CONFIG, savedDiff) ? savedDiff : 'normal';
+    match.survival.diffCfg = SURVIVAL_DIFF_CONFIG[match.survival.difficulty];
     match.survival.wave = snap.survival.wave || 0;
     match.survival.wavesCleared = snap.survival.wavesCleared || 0;
     match.survival.phase = snap.survival.phase || 'prep';
@@ -434,7 +443,6 @@ export function deserializeMatch(snap) {
   }
   w.survivalState = snap.survivalState ? clonePlain(snap.survivalState) : null;
   if (snap.survivalMods) w.survivalMods = clonePlain(snap.survivalMods);
-  w.dailyChallenge = snap.dailyChallenge ? clonePlain(snap.dailyChallenge) : null;
   if (snap.cdMul) w.cdMul = clonePlain(snap.cdMul);
   w.flankBonus = snap.flankBonus ? clonePlain(snap.flankBonus) : null;
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);

@@ -105,7 +105,7 @@ export function createReplayController(app) {
     }
     const msg = isEn() ? `✓ Copied replay code (${code.length} chars)` : `✓ 已复制录像分享码（${code.length} 字符）`;
     if (feedbackEl) feedbackEl.textContent = msg;
-    if (app.world) app.world.messages.push({ side: 'player', text: msg, ttl: 150 });
+    if (app.world) app.world.messages.push({ side: app.world.localSide || 'player', text: msg, ttl: 150 });
     return true;
   }
 
@@ -144,8 +144,11 @@ export function createReplayController(app) {
   function startReplay(replay) {
     const player = createReplayPlayer(replay);
     if (!player) return false;
+    app.arena?.stop?.();
+    if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.(!app.world?.winner);
     app.lockstep?.destroy?.();
     app.lockstep = null;
+    app.clearLanPending?.();
     app.lanRoomCode = null;
     app.lanLobby?.resetMatchFlag?.();
     app.replayRecorder = null;
