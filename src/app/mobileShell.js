@@ -10,15 +10,14 @@
 
 import { BUILDINGS, UNITS, UPGRADES, HERO_SKILLS, UNIT_SKILLS, TICK_RATE, ECON, buildTicks } from '../config.js';
 import { detectPlatform, triggerHaptic, setKeepScreenOn } from '../platform/runtime.js';
-import { factionPowers, canCastPower } from '../sim/powers.js';
-import { getDoctrineProtocol } from '../sim/doctrines.js';
 import { isHarvester, isCommandHub, isEngineer, isTransportUnit, isGarrisonClearer } from '../data/entityTraits.js';
 import { collectDistinctAlerts } from '../input/input.js';
 import { formatDockSingleStatus } from '../ui/hudSelectors.js';
-import { isEn, locItemName, locPower } from '../i18n/i18n.js';
+import { isEn, locItemName } from '../i18n/i18n.js';
 import {
-  SHORT_EN_UNIT, SHORT_EN_POWER, sanitizeMobilePrompt, buildMobileHelpHtml,
-  buildItemInfoHtml, computeBestProdProgress, buildMobileInspectCard, buildMobileCommandButtons,
+  SHORT_EN_UNIT, sanitizeMobilePrompt, buildMobileHelpHtml,
+  buildItemInfoHtml, computeBestProdProgress, buildMobileInspectCard,
+  buildMobileCommandButtons, buildMobilePowerPills,
 } from './mobileFormatters.js';
 import { createMobilePowerBar } from '../../packages/platform-ui/mobilePowerBar.js';
 import { createMobileModalStack } from '../../packages/platform-ui/mobileModalStack.js';
@@ -993,44 +992,11 @@ export function createMobileShell(app) {
 
   function renderPowerDock(w, me, en) {
     if (!powerDockEl) return;
-    if (w.rift || w.observing || w.replaying || w.winner) {
+    const pills = buildMobilePowerPills(w, me, en, { paused: !!app.game?.paused });
+    if (!pills.length) {
       powerBar.clear();
       return;
     }
-    const pills = [];
-    const rw = w.rewardsBySide?.[me] || w.rewards;
-    const surgePct = Math.min(100, Math.max(0, Math.floor(rw?.surge ?? 0)));
-    const surgeActive = (rw?.surgeActiveUntil || 0) > w.tickCount;
-    if (surgeActive) {
-      const rem = Math.max(1, Math.ceil(((rw.surgeActiveUntil || 0) - w.tickCount) / 30));
-      pills.push({ id: 'surge', icon: '🔥', lbl: en ? `SURGE ${rem}s` : `狂热 ${rem}s`, cls: 'cooling surge active', cooling: true });
-    } else if (surgePct >= 100) {
-      pills.push({ id: 'surge', icon: '🔥', lbl: en ? 'SURGE!' : '战术狂热!', cls: 'ready pulse surge' });
-    } else {
-      pills.push({ id: 'surge', icon: '🔥', lbl: `${surgePct}%`, cls: 'cooling surge-charge', cooling: true });
-    }
-    const docSt = getDoctrineProtocol(w, me);
-    if (docSt && !app.game?.paused) {
-      const dLbl = en ? docSt.spec.shortEn.split(/\s+/)[0].slice(0, 7) : docSt.spec.shortZh.slice(0, 4);
-      if (docSt.ready && docSt.activeTicks <= 0) {
-        pills.push({ id: 'doctrine', icon: docSt.spec.icon || '💎', lbl: dLbl, cls: 'ready doctrine' });
-      } else {
-        const sec = Math.max(1, Math.ceil((docSt.activeTicks > 0 ? docSt.activeTicks : (docSt.cdTicks || 0)) / 30));
-        pills.push({ id: 'doctrine', icon: docSt.spec.icon || '💎', lbl: `${sec}s`, cls: 'cooling doctrine', cooling: true });
-      }
-    }
-    const powers = factionPowers(w.sides?.[me]?.faction || 'player') || [];
-    powers.forEach((p, idx) => {
-      const st = canCastPower(w, me, p.id);
-      const shortName = en
-        ? (SHORT_EN_POWER[p.id] || locPower(p, true).name.split(/\s+/)[0].slice(0, 6))
-        : p.name.slice(0, 3);
-      if (st?.ok) {
-        pills.push({ id: `power:${idx}`, icon: '⚡', lbl: shortName, cls: 'ready' });
-      } else if (st?.cd > 0) {
-        pills.push({ id: `power:${idx}`, icon: '⚡', lbl: `${Math.ceil(st.cd / 30)}s`, cls: 'cooling', cooling: true });
-      }
-    });
     powerBar.render(pills);
   }
 
@@ -1591,7 +1557,16 @@ export function createMobileShell(app) {
     }
   }
 
-  const timer = typeof setInterval === 'function' ? setInterval(syncUi, 200) : null;
+  const onVisibilitySync = () => {
+    if (typeof document !== 'undefined' && !document.hidden) syncUi();
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilitySync);
+  const timer = typeof setInterval === 'function'
+    ? setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      syncUi();
+    }, 200)
+    : null;
   timer?.unref?.();
   syncUi();
 
@@ -1610,6 +1585,7 @@ export function createMobileShell(app) {
       if (evaObs) evaObs.disconnect();
       if (settingsObs) settingsObs.disconnect();
       if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilitySync);
         document.removeEventListener('contextmenu', onDocContextMenu);
         document.removeEventListener('pointerdown', onFirstLandscapeLock);
       }

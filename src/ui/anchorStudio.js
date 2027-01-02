@@ -242,16 +242,27 @@ export function createAnchorStudio({
     return null;
   }
 
+  function isWebSpeechAvailable() {
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return false;
+    if (window.__ANDROID_BRIDGE__ || /;\s*wv\)/i.test(typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '')) return false;
+    return true;
+  }
+
   function speakViaWebSpeech(entry, myEpoch) {
     if (myEpoch !== playbackEpoch) return;
-    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
-      displayEntry(entry, 4.5);
-      finishClip(myEpoch, entry);
-      return;
-    }
     const en = isEn();
     const text = en ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
     if (!text) { finishClip(myEpoch, entry); return; }
+    if (!isWebSpeechAvailable()) {
+      const readSec = Math.max(3.4, Math.min(6.2, text.length * 0.16 + 1.2));
+      displayEntry(entry, readSec);
+      clearWsWatchdog();
+      wsWatchdog = setTimeout(() => {
+        wsWatchdog = null;
+        if (myEpoch === playbackEpoch) finishClip(myEpoch, entry);
+      }, Math.round(readSec * 1000));
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ').trim());
@@ -264,23 +275,35 @@ export function createAnchorStudio({
       u.pitch = 1.0;
       const s = getSound();
       u.volume = Math.min(1, (s?.settings?.sfx ?? 0.9) * 0.98);
+      let started = false;
+      const finishWithCleanTimers = () => finishClip(myEpoch, entry);
       u.onstart = () => {
         if (myEpoch !== playbackEpoch) return;
+        started = true;
         displayEntry(entry, Math.max(4.0, text.length * 0.18 + 1.5));
+        s?.duckBuses?.(0.24, 0.48, Math.min(7, text.length * 0.18 + 0.4), 0.45);
+        clearWsWatchdog();
+        wsWatchdog = setTimeout(() => {
+          wsWatchdog = null;
+          if (myEpoch === playbackEpoch) {
+            try { window.speechSynthesis?.cancel?.(); } catch { /* ignore */ }
+            finishClip(myEpoch, entry);
+          }
+        }, Math.max(4500, Math.min(12000, text.length * 240 + 2500)));
       };
-      // Show text immediately if browser doesn't fire onstart promptly
+      // Show text immediately so viewers never wait on TTS start; only duck BGM once speech truly starts
       displayEntry(entry, Math.max(4.0, text.length * 0.18 + 1.5));
-      s?.duckBuses?.(0.24, 0.48, Math.min(7, text.length * 0.18 + 0.4), 0.45);
-      u.onend = () => finishClip(myEpoch, entry);
-      u.onerror = () => finishClip(myEpoch, entry);
+      u.onend = finishWithCleanTimers;
+      u.onerror = finishWithCleanTimers;
       clearWsWatchdog();
+      // Fast no-start watchdog (1.4s): if silent/broken WebSpeech never fires onstart, release queue without stalling 12s or ducking BGM
       wsWatchdog = setTimeout(() => {
         wsWatchdog = null;
-        if (myEpoch === playbackEpoch) {
+        if (myEpoch === playbackEpoch && !started) {
           try { window.speechSynthesis?.cancel?.(); } catch { /* ignore */ }
           finishClip(myEpoch, entry);
         }
-      }, Math.max(4500, Math.min(12000, text.length * 240 + 2500)));
+      }, 1400);
       window.speechSynthesis.speak(u);
     } catch {
       finishClip(myEpoch, entry);

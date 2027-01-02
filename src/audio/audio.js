@@ -170,13 +170,11 @@ export class Sound {
     const isUrgent = priority || spec.cat === 'ui' || out === this.voiceBus || isMusic;
     this._activeSfx = this._activeSfx || 0;
     if (!isUrgent && this._activeSfx >= 36) return false;
+    const targetOut = out || this.sfxBus;
     const t0 = ctx.currentTime + Math.max(0, delay);
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    if (!isMusic) {
-      this._activeSfx++;
-      src.onended = () => { this._activeSfx = Math.max(0, (this._activeSfx || 1) - 1); };
-    }
+    if (!isMusic) this._activeSfx++;
     const spread = rateSpread ?? spec.rateSpread ?? 0.05;
     const jitter = spread > 0 ? (1 + (Math.random() * 2 - 1) * spread) : 1;
     const slowScale = (this.tacticalSlow && spec.cat !== 'ui') ? 0.82 : 1.0;
@@ -192,17 +190,31 @@ export class Sound {
     }
 
     let node = src;
+    let hpFilter = null;
+    let lpFilter = null;
     if (hp && ctx.createBiquadFilter) {
-      const f = ctx.createBiquadFilter();
-      f.type = 'highpass'; f.frequency.value = hp;
-      node.connect(f); node = f;
+      hpFilter = ctx.createBiquadFilter();
+      hpFilter.type = 'highpass'; hpFilter.frequency.value = hp;
+      node.connect(hpFilter); node = hpFilter;
     }
     if (lp && ctx.createBiquadFilter) {
-      const f = ctx.createBiquadFilter();
-      f.type = 'lowpass'; f.frequency.value = lp;
-      node.connect(f); node = f;
+      lpFilter = ctx.createBiquadFilter();
+      lpFilter.type = 'lowpass'; lpFilter.frequency.value = lp;
+      node.connect(lpFilter); node = lpFilter;
     }
-    node.connect(g).connect(out || this.sfxBus);
+    targetOut?.retain?.();
+    let ended = false;
+    src.onended = () => {
+      if (ended) return;
+      ended = true;
+      if (!isMusic) this._activeSfx = Math.max(0, (this._activeSfx || 1) - 1);
+      try { src.disconnect?.(); } catch { /* ignore */ }
+      try { hpFilter?.disconnect?.(); } catch { /* ignore */ }
+      try { lpFilter?.disconnect?.(); } catch { /* ignore */ }
+      try { g.disconnect?.(); } catch { /* ignore */ }
+      targetOut?.release?.();
+    };
+    node.connect(g).connect(targetOut);
     src.start(t0);
     return true;
   }
@@ -451,6 +463,7 @@ export class Sound {
   speak(text, { urgent = false, rate = 1.08, pitch = 0.96 } = {}) {
     if (!this.voiceEnabled || this.settings.muted || this.settings.sfx <= 0.05) return;
     if (!text || typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return;
+    if (window.__ANDROID_BRIDGE__ || /;\s*wv\)/i.test(typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '')) return;
     const now = performance.now();
     if (!urgent && now - this.lastVoiceAt < 3400) return;
     if (urgent && now - this.lastVoiceAt < 1400) return;

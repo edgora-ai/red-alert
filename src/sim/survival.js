@@ -117,7 +117,7 @@ function syncSurvivalSetBonuses(world, side) {
       }
       if (prev < 2 && s.tier >= 2) {
         for (const u of world.unitsOf(side)) {
-          if (u.type === 'ghost' || u.type === 'reaper') {
+          if (u.type === 'ghost' || u.type === 'reaper' || u.type === 'terror_drone') {
             u.maxHp = Math.round(u.maxHp * 1.35);
             u.hp = Math.min(u.maxHp, Math.round(u.hp * 1.35));
           }
@@ -303,9 +303,9 @@ export function onSurvivalKill(world, victim, killer) {
   const pSide = 'player';
   const faction = world.sides[pSide]?.faction === 'enemy' ? 'enemy' : 'player';
 
-  // 己方载具阵亡 → 残骸蜂群孵化
+  // 己方载具阵亡 → 残骸蜂群孵化（蓝军幽灵无人机 / 红军恐怖自爆蜘蛛，严守阵营归属与战力对称）
   if (mods.droneHatch && victim.side === pSide && victim.kind === 'unit' && !UNITS[victim.type]?.inf && !UNITS[victim.type]?.fly) {
-    const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
+    const droneType = faction === 'enemy' ? 'terror_drone' : 'ghost';
     const d = addUnitNear(world, pSide, droneType, victim.x, victim.y);
     if (d) {
       world.fx.push({ type: 'podLand', x: d.x, y: d.y, r: 1.5, ttl: 16, max: 16 });
@@ -369,7 +369,7 @@ export function onSurvivalKill(world, victim, killer) {
     mods.droneKillCounter = (mods.droneKillCounter || 0) + 1;
     if (mods.droneKillCounter >= hatchNeed) {
       mods.droneKillCounter = 0;
-      const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
+      const droneType = faction === 'enemy' ? 'terror_drone' : 'ghost';
       const yard = world.buildingsOf(pSide)[0];
       const sx = yard ? yard.x + 3 : victim.x, sy = yard ? yard.y - 3 : victim.y;
       const d = addUnitNear(world, pSide, droneType, sx, sy);
@@ -475,7 +475,7 @@ export function applySurvivalPerk(world, side, perkId) {
     world.events.push({ type: 'techDone' });
   } else if (perkId === 'perk_drone_hatch') {
     mods.droneHatch = true;
-    const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
+    const droneType = faction === 'enemy' ? 'terror_drone' : 'ghost';
     addUnitNear(world, side, droneType, ax + 1, ay - 2);
     addUnitNear(world, side, droneType, ax + 3, ay - 1);
     world.fx.push({ type: 'text', text: '★ 残骸蜂群孵化启动!', color: '#6df2ff', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
@@ -701,7 +701,7 @@ export class SurvivalDirector {
       const pair = mods.autoReinforce
         ? (isRed ? ['tyrant', 'mlrs'] : ['cheetah', 'prism'])
         : [];
-      if (mods.swarmSet >= 2) pair.push(isRed ? 'reaper' : 'cheetah');
+      if (mods.swarmSet >= 2) pair.push(isRed ? 'tyrant' : 'cheetah');
       pair.forEach((t, k) => {
         const u = addUnitNear(w, 'player', t, pYard.x + 5 + k * 2, pYard.y - 5);
         if (u) {

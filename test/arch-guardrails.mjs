@@ -210,7 +210,7 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/app/arenaController.js': 980,
     'src/app/arenaBroadcastCam.js': 260,
     'src/app/arenaHudRenderer.js': 520,
-    'src/app/mobileShell.js': 1660,
+    'src/app/mobileShell.js': 1615,
     'src/sim/agentProtocol.js': 1400,
     'src/render/equipmentModels.js': 1850,
     'src/render/scenicWorld.js': 1350,

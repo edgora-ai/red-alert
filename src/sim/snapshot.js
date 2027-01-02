@@ -20,6 +20,28 @@ function clonePlain(v) {
   return JSON.parse(JSON.stringify(v, (k, val) => (k === '_stunAttacker' || k === '_chainKiller') ? undefined : val));
 }
 
+function serializeRewardSlot(rw) {
+  if (!rw) return null;
+  return {
+    streak: { ...(rw.streak || {}) },
+    surge: rw.surge || 0,
+    surgeReadyNotified: !!rw.surgeReadyNotified,
+    surgeActiveUntil: rw.surgeActiveUntil || 0,
+    bountyEarned: rw.bountyEarned || 0,
+    pendingChoice: rw.pendingChoice ? clonePlain(rw.pendingChoice) : null,
+    milestonesDone: [...(rw.milestonesDone || [])],
+    choicesMade: rw.choicesMade || 0,
+  };
+}
+
+function restoreRewardSlot(saved) {
+  if (!saved) return null;
+  return {
+    ...clonePlain(saved),
+    milestonesDone: new Set(saved.milestonesDone || []),
+  };
+}
+
 export function serializeMatch(match, camera = null, uiState = null) {
   const w = match?.world;
   if (!w) return null;
@@ -60,16 +82,14 @@ export function serializeMatch(match, camera = null, uiState = null) {
     };
   }
 
-  const rewards = w.rewards ? {
-    streak: { ...w.rewards.streak },
-    surge: w.rewards.surge,
-    surgeReadyNotified: !!w.rewards.surgeReadyNotified,
-    surgeActiveUntil: w.rewards.surgeActiveUntil || 0,
-    bountyEarned: w.rewards.bountyEarned || 0,
-    pendingChoice: w.rewards.pendingChoice ? clonePlain(w.rewards.pendingChoice) : null,
-    milestonesDone: [...(w.rewards.milestonesDone || [])],
-    choicesMade: w.rewards.choicesMade || 0,
-  } : null;
+  const rewards = serializeRewardSlot(w.rewards);
+  let rewardsBySide = null;
+  if (w.rewardsBySide && typeof w.rewardsBySide === 'object') {
+    rewardsBySide = {};
+    for (const side of w.sideIds) {
+      if (w.rewardsBySide[side]) rewardsBySide[side] = serializeRewardSlot(w.rewardsBySide[side]);
+    }
+  }
 
   const campaign = match.campaign ? {
     missionId: match.campaign.mission.id,
@@ -201,6 +221,7 @@ export function serializeMatch(match, camera = null, uiState = null) {
     explored,
     rift,
     rewards,
+    rewardsBySide,
     campaign,
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
     campaignProfile: w.campaignProfile ? clonePlain(w.campaignProfile) : null,
@@ -362,11 +383,14 @@ export function deserializeMatch(snap) {
     }
     w.rift = { ...clonePlain(snap.rift), pilots };
   }
-  if (snap.rewards) {
-    w.rewards = {
-      ...clonePlain(snap.rewards),
-      milestonesDone: new Set(snap.rewards.milestonesDone || []),
-    };
+  if (snap.rewardsBySide && typeof snap.rewardsBySide === 'object' && w.rewardsBySide) {
+    for (const [side, savedSlot] of Object.entries(snap.rewardsBySide)) {
+      if (savedSlot && w.rewardsBySide[side] !== undefined) {
+        w.rewardsBySide[side] = restoreRewardSlot(savedSlot);
+      }
+    }
+  } else if (snap.rewards) {
+    w.rewards = restoreRewardSlot(snap.rewards);
   }
   if (snap.campaign && match.campaign) {
     match.campaign.stage = snap.campaign.stage || 0;
