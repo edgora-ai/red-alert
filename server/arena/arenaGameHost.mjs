@@ -23,9 +23,12 @@ export function makeToken() {
 export function buildWatchUrls(match, baseUrl) {
   const base = String(baseUrl || 'http://127.0.0.1:8090').replace(/\/$/, '');
   const humanSeat = match.seatMeta.find(s => s.controller === 'human');
+  const gid = String(match.gameId || 'red-alert').trim().toLowerCase();
+  const entry = gid === 'dune-rts' ? `${base}/examples/dune-rts/index.html` : `${base}/`;
+  const gameQuery = gid && gid !== 'red-alert' ? `&game=${encodeURIComponent(gid)}` : '';
   return {
-    spectateUrl: `${base}/?arena=${match.id}&seat=spectator`,
-    playUrl: humanSeat ? `${base}/?arena=${match.id}&seat=${humanSeat.side}` : null,
+    spectateUrl: `${entry}?arena=${match.id}&seat=spectator${gameQuery}`,
+    playUrl: humanSeat ? `${entry}?arena=${match.id}&seat=${humanSeat.side}${gameQuery}` : null,
     apiUrl: `${base}/api/arena/matches/${match.id}`,
     mcpUrl: `${base}/mcp`,
   };
