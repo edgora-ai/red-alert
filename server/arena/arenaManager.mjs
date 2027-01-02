@@ -150,6 +150,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     room.thoughts.push(entry);
     if (room.thoughts.length > 100) room.thoughts.splice(0, room.thoughts.length - 100);
     room.pendingBundleThoughts.push(entry);
+    if (room.pendingBundleThoughts.length > 64) room.pendingBundleThoughts.splice(0, room.pendingBundleThoughts.length - 64);
     return entry;
   }
 
@@ -734,10 +735,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       : executeAgentActions(w, side, actions);
     const tick = w.tickCount;
     const appliedCmds = exec.appliedCommands || (exec.results || []).filter(r => r.ok && r.cmd).map(r => r.cmd);
+    const MAX_COMMAND_LOG = 12000;
+    const MAX_PENDING_BUNDLE_CMDS = 512;
     for (const cmd of appliedCmds) {
       const entry = { seq: ++room.cmdSeq, tick, side, cmd };
       room.commandLog.push(entry);
+      if (room.commandLog.length > MAX_COMMAND_LOG) room.commandLog.splice(0, room.commandLog.length - MAX_COMMAND_LOG);
       room.pendingBundleCmds.push(entry);
+      if (room.pendingBundleCmds.length > MAX_PENDING_BUNDLE_CMDS) room.pendingBundleCmds.splice(0, room.pendingBundleCmds.length - MAX_PENDING_BUNDLE_CMDS);
     }
     seat.lastActionTick = tick;
     seat.lastActWallMs = Date.now();
@@ -782,7 +787,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     if (ok) {
       const entry = { seq: ++room.cmdSeq, tick: w.tickCount, side, cmd };
       room.commandLog.push(entry);
+      if (room.commandLog.length > 12000) room.commandLog.splice(0, room.commandLog.length - 12000);
       room.pendingBundleCmds.push(entry);
+      if (room.pendingBundleCmds.length > 512) room.pendingBundleCmds.splice(0, room.pendingBundleCmds.length - 512);
       seat.lastActionTick = w.tickCount;
       seat.actionCount++;
       emitBundle(room, true);

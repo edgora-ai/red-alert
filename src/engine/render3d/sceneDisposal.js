@@ -11,6 +11,8 @@
  * @param {Set<object>|null} [opts.sharedTextures] Textures never to dispose
  * @param {(tex: object) => boolean} [opts.isSharedTexture] Optional predicate for externally pooled textures
  */
+const PBR_TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'bumpMap'];
+
 export function disposeObject3D(root, opts = {}) {
   if (!root || typeof root.traverse !== 'function') return;
   const {
@@ -50,16 +52,18 @@ export function disposeObject3D(root, opts = {}) {
     for (const mat of mats) {
       if (!mat || disposedMats.has(mat) || mat.userData?.shared || (sharedMaterials && sharedMaterials.has(mat))) continue;
       disposedMats.add(mat);
-      const map = mat.map;
-      if (
-        map
-        && !disposedTexs.has(map)
-        && !map.userData?.shared
-        && !(sharedTextures && sharedTextures.has(map))
-        && !(isSharedTexture && isSharedTexture(map))
-      ) {
-        disposedTexs.add(map);
-        map.dispose?.();
+      for (const slot of PBR_TEXTURE_SLOTS) {
+        const tex = mat[slot];
+        if (
+          tex
+          && !disposedTexs.has(tex)
+          && !tex.userData?.shared
+          && !(sharedTextures && sharedTextures.has(tex))
+          && !(isSharedTexture && isSharedTexture(tex))
+        ) {
+          disposedTexs.add(tex);
+          tex.dispose?.();
+        }
       }
       mat.dispose?.();
     }

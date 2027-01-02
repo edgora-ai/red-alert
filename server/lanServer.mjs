@@ -18,6 +18,9 @@ export { getLanAddresses };
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAINT_KEYS = Object.keys(PAINTS);
 const MAX_WS_CLIENTS = 128;
+const MAX_ROOMS = 32;
+const MAX_CHAT_HISTORY = 40;
+const MAX_PENDING_HASH_TICKS = 32;
 const MAX_TURN_LOOKAHEAD = 32;
 const MAX_COMMANDS_PER_TURN = 64;
 
@@ -154,6 +157,14 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     return out;
   }
 
+  function pushRoomChat(room, entry) {
+    room.chat.push(entry);
+    if (room.chat.length > MAX_CHAT_HISTORY) {
+      room.chat.splice(0, room.chat.length - MAX_CHAT_HISTORY);
+    }
+    return entry;
+  }
+
   function flushLockstepTurns(room) {
     const m = room.match;
     if (!m) return;
@@ -182,6 +193,9 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
               hashes: Object.fromEntries(tickMap),
             });
             m.hashes.delete(sub.checksum.tick);
+          } else if (m.hashes.size > MAX_PENDING_HASH_TICKS) {
+            const oldestTick = m.hashes.keys().next().value;
+            if (oldestTick !== undefined) m.hashes.delete(oldestTick);
           }
         }
       }
@@ -189,6 +203,9 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       const takeovers = m.pendingTakeovers.splice(0, m.pendingTakeovers.length);
       m.submissions.delete(turn);
       m.nextBroadcastTurn++;
+      for (const staleTurn of m.submissions.keys()) {
+        if (staleTurn < m.nextBroadcastTurn) m.submissions.delete(staleTurn);
+      }
       broadcastRoom(room, { type: 'turn', turn, commands: merged, takeovers });
     }
   }
@@ -224,12 +241,12 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
         m.activeSides.delete(side);
         m.endedSides?.delete(side);
         m.pendingTakeovers.push(side);
-        broadcastRoom(room, {
-          type: 'chat',
+        const sysEntry = pushRoomChat(room, {
           from: 'SYSTEM',
           text: `${client.name} 已断开连接，AI 机器人正在接管其基地！`,
           at: Date.now(),
         });
+        broadcastRoom(room, { type: 'chat', ...sysEntry });
         // 如果仍有存活真人且当前回合只差掉线玩家，立即推进避免卡死
         if (m.activeSides.size > 0) flushLockstepTurns(room);
       }
@@ -277,6 +294,10 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
 
     if (msg.type === 'createRoom') {
       removeClientFromRoom(client);
+      if (rooms.size >= MAX_ROOMS) {
+        client.ws.sendJson({ type: 'error', message: '当前房间数已达上限，请稍后再试' });
+        return;
+      }
       if (typeof msg.name === 'string' && msg.name.trim()) client.name = msg.name.trim().slice(0, 18);
       const code = makeRoomCode(rooms);
       const room = {
@@ -323,7 +344,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       slot.ready = false;
       room.members.add(client.id);
       client.roomCode = code;
-      room.chat.push({ from: 'SYSTEM', text: `${client.name} 加入战区房间`, at: Date.now() });
+      pushRoomChat(room, { from: 'SYSTEM', text: `${client.name} 加入战区房间`, at: Date.now() });
       broadcastRoom(room, { type: 'roomState', room: serializeRoom(room) });
       broadcastRoomList();
       return;
@@ -341,9 +362,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     if (msg.type === 'chat') {
       const text = String(msg.text || '').trim().slice(0, 140);
       if (!text) return;
-      const entry = { from: client.name, text, at: Date.now() };
-      room.chat.push(entry);
-      if (room.chat.length > 40) room.chat.shift();
+      const entry = pushRoomChat(room, { from: client.name, text, at: Date.now() });
       broadcastRoom(room, { type: 'chat', ...entry });
       return;
     }
@@ -387,12 +406,12 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
         if ((msg.earlyLeave || !msg.matchOver) && m.activeSides.has(side)) {
           m.activeSides.delete(side);
           m.pendingTakeovers.push(side);
-          broadcastRoom(room, {
-            type: 'chat',
+          const sysEntry = pushRoomChat(room, {
             from: 'SYSTEM',
             text: `${client.name} 提前退场，AI 机器人接管其部队！`,
             at: Date.now(),
           });
+          broadcastRoom(room, { type: 'chat', ...sysEntry });
           if (m.activeSides.size > 0) flushLockstepTurns(room);
         }
         if ([...m.activeSides].some(s => !m.endedSides.has(s))) return;
@@ -554,6 +573,10 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
           ...(r.name ? { name: r.name } : {}),
         };
       });
+      if (activeSides.size === 0) {
+        client.ws.sendJson({ type: 'error', message: '至少需要一名在线真人指挥官才能开战' });
+        return;
+      }
 
       const matchConfig = {
         seed,
