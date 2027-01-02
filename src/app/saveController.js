@@ -16,11 +16,13 @@ export function createSaveController(app) {
   function quickSaveMatch(silent = false, slotId = 'quick') {
     const { match, world, lockstep, input, sound } = app;
     if (!match || !world || world.winner || world.observing || world.replaying) return false;
-    if (lockstep) {
+    if (lockstep || game?.isArena) {
       if (!silent) {
         world.messages.push({
           side: world.localSide,
-          text: isEn() ? 'LAN match auto-saves replay on finish' : '局域网联机暂不支持本地快存，完局自动归档录像',
+          text: isEn()
+            ? (game?.isArena ? 'Online Arena match cannot be quick-saved locally' : 'LAN match auto-saves replay on finish')
+            : (game?.isArena ? '在线 Arena 对局暂不支持本地快存' : '局域网联机暂不支持本地快存，完局自动归档录像'),
           ttl: 140,
         });
       }
@@ -77,7 +79,7 @@ export function createSaveController(app) {
   }
 
   function quickLoadMatch(slotId = 'quick') {
-    if (app.lockstep) return false;
+    if (app.lockstep || game?.isArena) return false;
     const raw = loadSnapshotFromSlot(slotId);
     if (!raw) return false;
     const restored = deserializeMatch(raw);
@@ -100,12 +102,13 @@ export function createSaveController(app) {
     if (!host) return;
     const en = isEn();
     const { match, world, lockstep } = app;
-    const canSaveNow = !!(match && world && !world.winner && !world.observing && !world.replaying && !lockstep);
+    const onlineBlocked = !!(lockstep || game?.isArena);
+    const canSaveNow = !!(match && world && !world.winner && !world.observing && !world.replaying && !onlineBlocked);
     const hasQuick = !!loadSnapshotFromStorage();
     const saveBtn = document.getElementById('saveGameBtn');
     const loadBtn = document.getElementById('loadGameBtn');
     if (saveBtn) saveBtn.disabled = !canSaveNow;
-    if (loadBtn) loadBtn.disabled = !!lockstep || !hasQuick;
+    if (loadBtn) loadBtn.disabled = onlineBlocked || !hasQuick;
     const slots = listSnapshotSlots().filter(s => s.slotId !== 'quick');
     host.innerHTML = slots.map((s, idx) => {
       const label = en ? `Slot ${idx + 1}` : `存档位 ${idx + 1}`;
@@ -120,7 +123,7 @@ export function createSaveController(app) {
         + `<div class="save-slot-meta"><b>${escapeHtml(label)}</b><small>${escapeHtml(info)}</small></div>`
         + `<div class="save-slot-btns">`
         + `<button type="button" data-act="save"${canSaveNow ? '' : ' disabled'} title="${en ? 'Save to slot' : '保存到此槽位'}">💾</button>`
-        + `<button type="button" data-act="load"${s.exists && !lockstep ? '' : ' disabled'} title="${en ? 'Load slot' : '读取此槽位'}">📂</button>`
+        + `<button type="button" data-act="load"${s.exists && !onlineBlocked ? '' : ' disabled'} title="${en ? 'Load slot' : '读取此槽位'}">📂</button>`
         + `<button type="button" class="del" data-act="del"${s.exists ? '' : ' disabled'} title="${en ? 'Clear slot' : '清空槽位'}">×</button>`
         + `</div></div>`;
     }).join('');

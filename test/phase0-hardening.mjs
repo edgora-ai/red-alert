@@ -47,14 +47,15 @@ test('Phase0-2: Mutual stun & chain-killer save/load has zero circular JSON cras
   // Simulate mutual stun IDs (previously circular entity refs crashed JSON.stringify!)
   u1.stun = 30; u1._stunAttackerId = u2.id; u1._stunAttackerSide = u2.side;
   u2.stun = 30; u2._stunAttackerId = u1.id; u2._stunAttackerSide = u1.side;
-  w.lastStandUsed = { player: true, enemy: false };
+  w.lastStandUsed = new Set(['player']);
   w.activeObjective = { id: 7, kind: 'vault', x: 48, y: 48, ttl: 900 };
 
   const snap = serializeMatch(m);
   assert.ok(snap, 'serializeMatch should succeed without circular JSON TypeError');
   const restored = deserializeMatch(snap);
   assert.ok(restored?.match?.world);
-  assert.equal(restored.match.world.lastStandUsed?.player, true);
+  assert.equal(restored.match.world.lastStandUsed?.has('player'), true);
+  assert.equal(restored.match.world.lastStandUsed?.has('enemy'), false);
   assert.equal(restored.match.world.activeObjective?.id, 7);
 });
 

@@ -173,7 +173,7 @@ export function tickEndgameSweep(world) {
   if (world.tickCount < 90 * TICK_RATE || world.tickCount % (15 * TICK_RATE) !== 0) return;
   const activeSides = (world.sideIds || []).filter(s => !world.eliminated?.has(s));
   if (activeSides.length < 2) return;
-  world._endgameSwept ??= new Set();
+  if (!(world._endgameSwept instanceof Set)) world._endgameSwept = new Set();
   for (const targetSide of activeSides) {
     const blds = world.buildingsOf(targetSide);
     const units = world.unitsOf(targetSide);

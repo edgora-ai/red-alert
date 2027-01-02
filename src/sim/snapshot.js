@@ -282,12 +282,15 @@ export function serializeMatch(match, camera = null, uiState = null) {
     _rivalAnnounced: !!w._rivalAnnounced,
     _rivalIntroSent: !!w._rivalIntroSent,
     _onboardBonusClaimed: !!w._onboardBonusClaimed,
-    lastStandUsed: w.lastStandUsed ? clonePlain(w.lastStandUsed) : null,
+    lastStandUsed: w.lastStandUsed instanceof Set
+      ? [...w.lastStandUsed]
+      : (w.lastStandUsed && typeof w.lastStandUsed === 'object' ? Object.keys(w.lastStandUsed).filter(k => w.lastStandUsed[k]) : []),
+    announcedFly: w.announcedFly instanceof Set ? [...w.announcedFly] : [],
     activeObjective: w.activeObjective ? clonePlain(w.activeObjective) : null,
     nextObjectiveAt: Number.isFinite(w.nextObjectiveAt) ? w.nextObjectiveAt : null,
     _nextObjectiveId: w._nextObjectiveId || 1,
     _objectiveIdx: w._objectiveIdx || 0,
-    _endgameSwept: !!w._endgameSwept,
+    _endgameSwept: w._endgameSwept instanceof Set ? [...w._endgameSwept] : [],
     bridges: w.bridges ? clonePlain(w.bridges) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
@@ -490,12 +493,13 @@ export function deserializeMatch(snap) {
   w._rivalAnnounced = !!snap._rivalAnnounced;
   w._rivalIntroSent = !!snap._rivalIntroSent;
   w._onboardBonusClaimed = !!snap._onboardBonusClaimed;
-  if (snap.lastStandUsed) w.lastStandUsed = clonePlain(snap.lastStandUsed);
+  w.lastStandUsed = new Set(Array.isArray(snap.lastStandUsed) ? snap.lastStandUsed : []);
+  if (Array.isArray(snap.announcedFly) && snap.announcedFly.length) w.announcedFly = new Set(snap.announcedFly);
   w.activeObjective = snap.activeObjective ? clonePlain(snap.activeObjective) : null;
   if (Number.isFinite(snap.nextObjectiveAt)) w.nextObjectiveAt = snap.nextObjectiveAt;
   if (typeof snap._nextObjectiveId === 'number') w._nextObjectiveId = snap._nextObjectiveId;
   if (typeof snap._objectiveIdx === 'number') w._objectiveIdx = snap._objectiveIdx;
-  w._endgameSwept = !!snap._endgameSwept;
+  w._endgameSwept = new Set(Array.isArray(snap._endgameSwept) ? snap._endgameSwept : []);
   if (snap.bridges) {
     w.bridges = clonePlain(snap.bridges);
     for (const br of w.bridges) {
