@@ -53,7 +53,10 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   if (!dailyChallenge && !mode.campaign && mutators?.length) {
     applySkirmishMutators(world, mutators);
   }
-  // 按席位显式指定的子阵营战术师（兼容 Agent Arena / 多人自定义房，每日挑战与剧情战役禁用）
+  const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold', campaignProfile) : null;
+  const survival = mode.survival ? new SurvivalDirector(world) : null;
+  if (survival) world._survival = survival;
+  // 按席位显式指定的子阵营战术师（兼容 Agent Arena / 多人自定义房及单人生存回放；置于 SurvivalDirector 之后确保活局与回放顺序严格一致）
   if (!dailyChallenge && !mode.campaign && Array.isArray(seats)) {
     for (let i = 0; i < world.seats.length; i++) {
       const reqDoc = seats[i]?.doctrine;
@@ -62,9 +65,6 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
       }
     }
   }
-  const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold', campaignProfile) : null;
-  const survival = mode.survival ? new SurvivalDirector(world) : null;
-  if (survival) world._survival = survival;
   // 每日同种子挑战：按全球统一变异词缀初始化，禁用局外天赋保障公平冲榜
   if (dailyChallenge) {
     applyDailyChallengeToWorld(world, dailyChallenge);

@@ -283,7 +283,7 @@ async function synthViaEdgeTts(text, { voice, rate, volume }, runner, timeoutMs 
       '--voice', voice,
       '--rate', rate,
       '--volume', volume,
-      '--text', cleanText,
+      `--text=${cleanText}`,
       '--write-media', rawPath,
     ];
     await execFileAsync(runner.cmd, args, { timeout: Math.max(500, Math.min(SYNTH_TIMEOUT_MS, timeoutMs)), maxBuffer: 2 * 1024 * 1024 });
@@ -304,7 +304,7 @@ async function synthViaMacSay(text, { macVoice, macRate }, timeoutMs = SYNTH_TIM
   const wavPath = path.join(tmpDir, 'clip.wav');
   const stepMs = Math.max(500, Math.min(SYNTH_TIMEOUT_MS, Math.floor(timeoutMs * 0.5)));
   try {
-    await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, cleanText], { timeout: stepMs });
+    await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, '--', cleanText], { timeout: stepMs });
     if (fs.existsSync('/usr/bin/afconvert')) {
       await execFileAsync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@22050', aiffPath, wavPath], { timeout: stepMs });
       const buf = await fs.promises.readFile(wavPath);

@@ -35,7 +35,7 @@ export function attachWebSocket(
   socket,
   onMessage,
   onClose,
-  { maxPayloadBytes = 1024 * 1024, maxWriteBufferBytes = 4 * 1024 * 1024, idleTimeoutMs = 0 } = {},
+  { maxPayloadBytes = 1024 * 1024, maxWriteBufferBytes = 4 * 1024 * 1024, idleTimeoutMs = 0, maxFragChunks = 256 } = {},
 ) {
   let buf = Buffer.alloc(0);
   let pendingChunks = [];
@@ -43,6 +43,7 @@ export function attachWebSocket(
   let needBytes = 2;
   let fragChunks = null;
   let fragBytes = 0;
+  let fragCount = 0;
   let closing = false;
   let cleanedUp = false;
   let lastActivityAt = Date.now();
@@ -61,6 +62,7 @@ export function attachWebSocket(
     needBytes = 2;
     fragChunks = null;
     fragBytes = 0;
+    fragCount = 0;
     onClose?.();
   };
 
@@ -166,6 +168,10 @@ export function attachWebSocket(
         for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
       }
 
+      if (opcode >= 0x8 && (!fin || payloadLen > 125)) {
+        api.close({ forceDestroy: true });
+        return;
+      }
       if (opcode === 0x8) {
         api.close({ forceDestroy: true });
         return;
@@ -181,22 +187,26 @@ export function attachWebSocket(
           if (fin) {
             fragChunks = null;
             fragBytes = 0;
+            fragCount = 0;
             fullPayload = payload;
           } else {
-            fragChunks = [payload];
+            fragChunks = payload.length ? [payload] : [];
             fragBytes = payload.length;
+            fragCount = 1;
           }
         } else if (fragChunks) {
+          fragCount++;
           fragBytes += payload.length;
-          if (fragBytes > maxPayloadBytes) {
+          if (fragCount > maxFragChunks || fragBytes > maxPayloadBytes) {
             api.close({ forceDestroy: true });
             return;
           }
-          fragChunks.push(payload);
+          if (payload.length) fragChunks.push(payload);
           if (fin) {
-            fullPayload = Buffer.concat(fragChunks);
+            fullPayload = fragChunks.length ? Buffer.concat(fragChunks, fragBytes) : Buffer.alloc(0);
             fragChunks = null;
             fragBytes = 0;
+            fragCount = 0;
           }
         }
         if (fullPayload) {
