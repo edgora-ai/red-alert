@@ -476,9 +476,10 @@ export function maybeTriggerLastStand(world, target, attacker) {
   world.fx.push({ type: 'pulse', side, x: target.x, y: target.y, r: 5.5, ttl: 30, max: 30 });
   world.events.push({ type: 'surge', x: target.x, y: target.y, count: buffed });
   world.recordCombatEvent?.({ kind: 'lastStand', side, x: Math.round(target.x * 10) / 10, y: Math.round(target.y * 10) / 10 });
+  const isRedFaction = world.sides?.[side]?.faction === 'enemy';
   recordChronicle(world, 'lastStand', {
-    zh: `${side === 'player' ? '蓝军' : '红军'}主基地濒危，触发「绝境背水一战」全军超频死守！`,
-    en: `${side === 'player' ? 'Allied' : 'Soviet'} Construction Yard critical — LAST STAND OVERDRIVE activated!`,
+    zh: `${isRedFaction ? '红军' : '蓝军'}主基地濒危，触发「绝境背水一战」全军超频死守！`,
+    en: `${isRedFaction ? 'Soviet' : 'Allied'} Construction Yard critical — LAST STAND OVERDRIVE activated!`,
     x: target.x,
     y: target.y,
   });

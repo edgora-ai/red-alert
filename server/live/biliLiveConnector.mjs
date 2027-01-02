@@ -476,6 +476,7 @@ if (isMain) {
             ...(token ? { 'X-Bridge-Token': token } : {}),
           },
           body: JSON.stringify({ events }),
+          signal: AbortSignal.timeout(8000),
         });
       } catch (err) {
         console.error('[bili-live] forward failed:', err.message);

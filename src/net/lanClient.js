@@ -9,7 +9,7 @@ export function defaultLanWsUrl({ nativeHost = null, fallbackNativeUrl = 'ws://l
 }
 
 export class LanClient {
-  constructor(handlers = {}) {
+  constructor(handlers = {}, opts = {}) {
     this.handlers = handlers;
     this.ws = null;
     this.state = 'disconnected'; // 'disconnected' | 'connecting' | 'connected'
@@ -22,6 +22,9 @@ export class LanClient {
     this.rttMs = null;
     this.syncOk = true;
     this.pingTimer = null;
+    this.lastPongAt = 0;
+    this.staleTimeoutMs = Math.max(4000, Number(opts.staleTimeoutMs) || 18000);
+    this.pingIntervalMs = Math.max(500, Number(opts.pingIntervalMs) || 2500);
   }
 
   setState(next) {
@@ -52,17 +55,25 @@ export class LanClient {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      this.lastPongAt = Date.now();
       this.setState('connected');
       this.send({ type: 'hello', name: this.name });
       this.pingTimer = setInterval(() => {
-        if (this.ws?.readyState === 1) this.send({ type: 'ping', t: Date.now() });
-      }, 2500);
+        if (this.ws?.readyState !== 1) return;
+        if (this.lastPongAt > 0 && (Date.now() - this.lastPongAt) > this.staleTimeoutMs) {
+          try { this.ws.close(); } catch { /* ignore */ }
+          return;
+        }
+        this.send({ type: 'ping', t: Date.now() });
+      }, this.pingIntervalMs);
+      this.pingTimer?.unref?.();
     };
 
     ws.onmessage = ev => {
       if (this.ws !== ws) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      this.lastPongAt = Date.now();
       if (msg.type === 'pong') {
         this.rttMs = Math.max(1, Date.now() - Number(msg.t || Date.now()));
         this.handlers.onRtt?.(this.rttMs);

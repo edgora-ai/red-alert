@@ -274,7 +274,7 @@ async function synthViaCosyVoice(text, { speaker, mood, lang, instruct }, baseUr
 async function synthViaEdgeTts(text, { voice, rate, volume }, runner, timeoutMs = SYNTH_TIMEOUT_MS) {
   const cleanText = stripCosyVoiceTags(text);
   if (!cleanText) return null;
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-tts-'));
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ra-tts-'));
   const rawPath = path.join(tmpDir, 'clip.mp3');
   try {
     const args = [
@@ -287,19 +287,19 @@ async function synthViaEdgeTts(text, { voice, rate, volume }, runner, timeoutMs 
       '--write-media', rawPath,
     ];
     await execFileAsync(runner.cmd, args, { timeout: Math.max(500, Math.min(SYNTH_TIMEOUT_MS, timeoutMs)), maxBuffer: 2 * 1024 * 1024 });
-    const buf = fs.readFileSync(rawPath);
+    const buf = await fs.promises.readFile(rawPath);
     if (!buf || buf.length < 256) return null;
     const estDurationSec = Math.max(1.1, Math.min(8.5, Math.round((buf.length / 6000) * 10) / 10));
     return { buffer: buf, contentType: 'audio/mpeg', engine: 'edge-tts', durationSec: estDurationSec };
   } finally {
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { await fs.promises.rm(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
 
 async function synthViaMacSay(text, { macVoice, macRate }, timeoutMs = SYNTH_TIMEOUT_MS) {
   const cleanText = stripCosyVoiceTags(text);
   if (!cleanText || process.platform !== 'darwin' || !fs.existsSync('/usr/bin/say')) return null;
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-say-'));
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ra-say-'));
   const aiffPath = path.join(tmpDir, 'clip.aiff');
   const wavPath = path.join(tmpDir, 'clip.wav');
   const stepMs = Math.max(500, Math.min(SYNTH_TIMEOUT_MS, Math.floor(timeoutMs * 0.5)));
@@ -307,16 +307,16 @@ async function synthViaMacSay(text, { macVoice, macRate }, timeoutMs = SYNTH_TIM
     await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, cleanText], { timeout: stepMs });
     if (fs.existsSync('/usr/bin/afconvert')) {
       await execFileAsync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@22050', aiffPath, wavPath], { timeout: stepMs });
-      const buf = fs.readFileSync(wavPath);
+      const buf = await fs.promises.readFile(wavPath);
       if (buf && buf.length > 256) {
         return { buffer: buf, contentType: 'audio/wav', engine: 'mac-say', durationSec: Math.max(1.1, buf.length / 44100) };
       }
     }
-    const buf = fs.readFileSync(aiffPath);
+    const buf = await fs.promises.readFile(aiffPath);
     if (!buf || buf.length < 256) return null;
     return { buffer: buf, contentType: 'audio/aiff', engine: 'mac-say', durationSec: Math.max(1.1, cleanText.length * 0.14) };
   } finally {
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { await fs.promises.rm(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
 
