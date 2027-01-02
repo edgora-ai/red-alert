@@ -508,7 +508,8 @@ function fireOne(world, e, w, target, off = 0) {
       const microStun = w.stun <= 20;
       if (!microStun || world.tickCount >= (target._microStunImmUntil || 0)) {
         target.stun = Math.max(target.stun || 0, w.stun); // V195: 磁暴麻痹取最大值，绝不缩短长 EMP 瘫痪
-        target._stunAttacker = e;
+        target._stunAttackerId = e?.id ?? null;
+        target._stunAttackerSide = e?.side ?? null;
         if (microStun) target._microStunImmUntil = world.tickCount + 75;
       }
     }
@@ -586,7 +587,8 @@ function chainArcs(world, e, w, first, dmg) {
       const microStun = w.stun <= 20;
       if (!microStun || world.tickCount >= (best._microStunImmUntil || 0)) {
         best.stun = Math.max(best.stun || 0, w.stun); // V195: 链式磁暴取最大值，绝不覆盖长 EMP 瘫痪
-        best._stunAttacker = e;
+        best._stunAttackerId = e?.id ?? null;
+        best._stunAttackerSide = e?.side ?? null;
         if (microStun) best._microStunImmUntil = world.tickCount + 75;
       }
     }
@@ -760,7 +762,8 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
       const isBoss = !!target.isBoss;
       target.stun = Math.max(target.stun || 0, isBoss ? 12 : 24);
       target._empImmuneUntil = world.tickCount + (isBoss ? 180 : 90);
-      target._stunAttacker = src;
+      target._stunAttackerId = src?.id ?? null;
+      target._stunAttackerSide = src?.side ?? null;
     }
   }
   // P1 局外钢铁堡垒基石：己方防御塔伤害加成

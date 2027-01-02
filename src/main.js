@@ -159,7 +159,7 @@ game.onMatchEnded = () => {
     app.career?.renderCampaignDossier();
   }
   if (app.lockstep) {
-    app.lanLobby?.client?.sendMatchEnd?.();
+    app.lanLobby?.client?.sendMatchEnd?.(!w?.winner);
     app.lanLobby?.resetMatchFlag?.();
   }
   if (!app.replayRecorder || w?.replaying) return app.lastFinishedReplay;
@@ -386,7 +386,7 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
 
 function startGame(restored = null, { dailyChallenge = null } = {}) {
   app.arena?.stop?.();
-  if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.();
+  if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.(!app.world?.winner);
   app.lockstep?.destroy?.();
   app.lockstep = null;
   pendingLanTurns.length = 0;

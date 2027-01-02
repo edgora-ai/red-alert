@@ -31,8 +31,15 @@ android {
             isDebuggable = true
         }
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            val allowDebugFallback = System.getenv("ALLOW_DEBUG_RELEASE_SIGN") == "1"
+            signingConfig = signingConfigs.findByName("release")
+                ?: if (allowDebugFallback) signingConfigs.getByName("debug") else null
         }
     }
 

@@ -400,7 +400,7 @@ export function updateTacticalPicker(ui) {
             const setHint = setDef
               ? `<em class="tp-set-chip${nextN === 2 || nextN === 4 ? ' will-trigger' : ''}">${setDef.icon} ${en ? setDef.nameEn : setDef.nameZh} ${nextN}/4${nextN === 2 || nextN === 4 ? ' ★' : ''}</em>`
               : '';
-            const choiceKey = ['F5', 'F7', 'F8'][idx] || `F${idx + 5}`;
+            const choiceKey = ['[', ']', '\\'][idx] || `${idx + 1}`;
             return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}${opt.core ? ' is-core' : ''}" data-choice="${opt.id}"><kbd>${choiceKey}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p>${setHint}</button>`;
           }).join('') + '</div>';
         for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {

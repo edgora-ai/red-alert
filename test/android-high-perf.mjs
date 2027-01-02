@@ -624,21 +624,28 @@ test('Android Round 5: Mobile tacticalPicker/doctrine, AudioFocus/interrupted an
   assert.match(panelsSrc, /updateDoctrineProtocol\(ui\)/);
   assert.match(panelsSrc, /updateTacticalPicker\(ui\)/);
 
-  // 2) Android native APK uses futurewar://play deep link instead of unroutable appassets.androidplatform.net
-  const p2pUrl = buildP2pInviteUrl('FWP1:TEST', 'https://appassets.androidplatform.net/index.html');
+  // 2) Android native APK injects futurewar://play deep link from L4 (L0 net stays game-agnostic!)
+  const p2pUrl = buildP2pInviteUrl('FWP1:TEST', 'https://appassets.androidplatform.net/index.html', {
+    nativeHost: 'appassets.androidplatform.net',
+    nativeScheme: 'futurewar://play',
+  });
   assert.equal(p2pUrl, 'futurewar://play?p2p=FWP1%3ATEST');
   const webUrl = buildP2pInviteUrl('FWP1:TEST', 'https://example.com/game/');
   assert.equal(webUrl, 'https://example.com/game/?p2p=FWP1%3ATEST');
 
-  // 3) MainActivity.kt & Manifest Round 5 contracts
+  // 3) MainActivity.kt & Manifest security & Round 5+ contracts
   const kt = readFileSync(join(ROOT, 'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt'), 'utf8');
   const manifest = readFileSync(join(ROOT, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
   assert.match(kt, /OnAudioFocusChangeListener/);
   assert.match(kt, /__onAndroidAudioFocus/);
   assert.match(kt, /override fun onNewIntent/);
   assert.match(kt, /webViewDestroyed/);
-  assert.match(kt, /MIXED_CONTENT_ALWAYS_ALLOW/);
+  assert.match(kt, /MIXED_CONTENT_NEVER_ALLOW/);
+  assert.match(kt, /ACTION_AUDIO_BECOMING_NOISY/);
+  assert.match(kt, /mandatorySystemGestures/);
   assert.match(manifest, /android:scheme="futurewar"/);
+  assert.match(manifest, /android:networkSecurityConfig="@xml\/network_security_config"/);
+  assert.doesNotMatch(manifest, /usesCleartextTraffic="true"/);
 
   // 4) Audio setSuspended anti-spam + interrupted state + external ducking
   let resumeCalls = 0;

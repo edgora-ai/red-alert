@@ -304,12 +304,16 @@ body.is-android.mobile-minimap-collapsed #arenaHud {
   z-index: 31;
   display: flex;
   flex-direction: row;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 5px;
-  max-width: min(260px, calc(100% - 170px - var(--sal) - var(--sar)));
+  align-items: center;
+  gap: 4px;
+  max-width: min(340px, calc(100% - 170px - var(--sal) - var(--sar)));
+  overflow-x: auto;
+  scrollbar-width: none;
   pointer-events: auto;
 }
+#mobilePowerDock::-webkit-scrollbar { display: none; }
 
 body.is-mobile:has(#mobileUnitFilters:not([hidden])) #mobilePowerDock,
 body.is-android:has(#mobileUnitFilters:not([hidden])) #mobilePowerDock,
@@ -346,6 +350,22 @@ body.is-android:has(#mobileSelCard:not([hidden])) #mobilePowerDock {
 .mpow-btn.doctrine {
   border-color: #66f2ff;
   background: linear-gradient(135deg, rgba(20, 92, 128, 0.94), rgba(12, 52, 82, 0.94));
+}
+
+.mpow-btn.cooling {
+  padding: 3px 6px;
+  gap: 2px;
+  font-size: 9.5px;
+  border-color: rgba(140, 185, 215, 0.35);
+  background: rgba(10, 22, 34, 0.84);
+  color: rgba(196, 224, 245, 0.78);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  animation: none;
+}
+
+.mpow-btn.cooling.surge-charge {
+  border-color: rgba(255, 168, 76, 0.45);
+  color: #ffd096;
 }
 
 .mpow-btn:active { transform: scale(0.93); }
@@ -524,8 +544,7 @@ body.is-android.mobile-rift-mode #mobileSelCard {
   place-items: center;
   padding: 20px;
   background: rgba(6, 14, 24, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(8, 18, 28, 0.95);
 }
 
 #mobilePortraitGuard[hidden] { display: none !important; }
@@ -651,8 +670,7 @@ body.is-android.mobile-rift-mode #mobileSelCard {
   background: rgba(8, 18, 28, 0.64);
   border: 1px solid rgba(102, 212, 255, 0.28);
   border-radius: 12px;
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(8, 18, 28, 0.94);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -780,8 +798,7 @@ body.is-android.mobile-rift-mode #mobileSelCard {
   border-radius: 13px;
   background: rgba(8, 18, 28, 0.82);
   border: 1px solid rgba(102, 212, 255, 0.34);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(8, 18, 28, 0.94);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
 }
@@ -1220,8 +1237,7 @@ body.is-android #sidebar {
   padding: 5px max(7px, var(--sar)) max(6px, var(--sab)) 7px !important;
   background: rgba(9, 20, 32, 0.95) !important;
   border-left: 1px solid rgba(102, 212, 255, 0.36) !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(8, 18, 28, 0.95);
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.65);
   transform: translateX(106%);
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);

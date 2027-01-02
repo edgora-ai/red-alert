@@ -416,6 +416,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
   const sharedUniforms = {
     uUseScanned: { value: scanned?.ready ? 1.0 : 0.0 },
     uUseRough: { value: scanned?.roughReady ? 1.0 : 0.0 },
+    uFastTerrain: { value: lowfx ? 1.0 : 0.0 },
     uGrassDiff: { value: scanned?.diff.grass ?? pbr.detailTex },
     uDirtDiff: { value: scanned?.diff.dirt ?? pbr.detailTex },
     uRockDiff: { value: scanned?.diff.rock ?? pbr.detailTex },
@@ -485,7 +486,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
       .replace('#include <common>', `#include <common>
         uniform sampler2D uSplat;
         uniform sampler2D uDetail;
-        uniform float uUseScanned, uUseRough;
+        uniform float uUseScanned, uUseRough, uFastTerrain;
         uniform sampler2D uGrassDiff, uDirtDiff, uRockDiff, uConcDiff;
         uniform sampler2D uGrassNor, uDirtNor, uRockNor, uConcNor;
         uniform sampler2D uRoughPack;
@@ -498,15 +499,17 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         varying vec3 vTerrWorldPos;
         varying vec3 vTerrWorldNormal;
 
-        // 双尺度旋转抗平铺采样（总片元采样器 <= 15，严守 WebGL2 16 槽位硬限）
+        // 双尺度抗平铺采样（移动端 uFastTerrain>0.5 自动退回单采样省 ~55% 片元带宽）
         vec4 sampleLayer4(sampler2D tex, vec2 p, float scale) {
-          vec2 uvA = p * scale;
+          vec4 a = texture2D(tex, p * scale);
+          if (uFastTerrain > 0.5) return a;
           vec2 uvB = (mat2(0.8, -0.6, 0.6, 0.8) * p) * (scale * 0.41) + vec2(0.37, 0.19);
-          return mix(texture2D(tex, uvA), texture2D(tex, uvB), 0.34);
+          return mix(a, texture2D(tex, uvB), 0.34);
         }
         vec3 sampleLayer(sampler2D tex, vec2 p, float scale) { return sampleLayer4(tex, p, scale).rgb; }
         vec3 sampleNormalLayer(sampler2D tex, vec2 p, float scale) {
           vec3 nA = texture2D(tex, p * scale).xyz * 2.0 - 1.0;
+          if (uFastTerrain > 0.5) return normalize(nA);
           vec3 nB = texture2D(tex, (mat2(0.8, -0.6, 0.6, 0.8) * p) * (scale * 0.41) + vec2(0.37, 0.19)).xyz * 2.0 - 1.0;
           nB.xy = mat2(0.8, 0.6, -0.6, 0.8) * nB.xy;
           return normalize(mix(nA, nB, 0.34));
@@ -656,11 +659,11 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
           vec4 nSp = texture2D(uSplat, nMapUv);
           float rockSlopeN = clamp(nSp.g + (1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * 2.2 + smoothstep(0.35, 1.2, vTerrWorldPos.y) * 0.6, 0.0, 1.0);
           vec3 mapN;
-          if (uUseScanned > 0.5) {
+          if (uUseScanned > 0.5 && uFastTerrain < 0.5) {
             vec3 nG = sampleNormalLayer(uGrassNor, vTerrWorldPos.xz, 0.23);
-            vec3 nD = sampleNormalLayer(uDirtNor, vTerrWorldPos.xz, 0.26);
-            vec3 nR = sampleNormalLayer(uRockNor, vTerrWorldPos.xz, 0.19);
-            vec3 nC = sampleNormalLayer(uConcNor, vTerrWorldPos.xz, 0.26);
+            vec3 nD = nSp.r > 0.01 ? sampleNormalLayer(uDirtNor, vTerrWorldPos.xz, 0.26) : nG;
+            vec3 nR = rockSlopeN > 0.01 ? sampleNormalLayer(uRockNor, vTerrWorldPos.xz, 0.19) : nG;
+            vec3 nC = nSp.b > 0.28 ? sampleNormalLayer(uConcNor, vTerrWorldPos.xz, 0.26) : nG;
             vec3 nMix = mix(nG, nD, clamp(nSp.r, 0.0, 0.94));
             nMix = mix(nMix, nR, rockSlopeN);
             mapN = normalize(mix(nMix, nC, clamp(smoothstep(0.28, 0.64, nSp.b), 0.0, 0.96)));
@@ -673,14 +676,11 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec4 rSp = texture2D(uSplat, clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998)));
         float wetR = smoothstep(0.10, -0.22, vTerrWorldPos.y);
-        if (uUseRough > 0.5) {
-          float rG = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.23).r;
-          float rD = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.26).g;
-          float rR = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.19).b;
-          float rC = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.26).a;
+        if (uUseRough > 0.5 && uFastTerrain < 0.5) {
+          vec4 rPack = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.24);
           float rSlope = clamp(rSp.g + (1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * 1.4, 0.0, 1.0);
-          float rMix = mix(mix(rG, rD, clamp(rSp.r, 0.0, 0.94)), rR, rSlope);
-          rMix = mix(rMix, rC, clamp(smoothstep(0.28, 0.64, rSp.b), 0.0, 0.96));
+          float rMix = mix(mix(rPack.r, rPack.g, clamp(rSp.r, 0.0, 0.94)), rPack.b, rSlope);
+          rMix = mix(rMix, rPack.a, clamp(smoothstep(0.28, 0.64, rSp.b), 0.0, 0.96));
           roughnessFactor = clamp(mix(0.42, 0.98, rMix), 0.22, 1.0);
         } else {
           float microR = texture2D(uDetail, vTerrWorldPos.xz * 0.24).a;
@@ -722,6 +722,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
   };
   mat.customProgramCacheKey = () => `terrain-pbr-${world.mapType || 'standard'}`;
 
+  mat.userData.uFastTerrain = sharedUniforms.uFastTerrain;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.castShadow = false; // 山体已通过 3D 顶点法线+岩石法线贴图+谷底 AO 呈现立体明暗，省去阴影 Pass 双倍重绘
@@ -900,8 +901,9 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
         col = mix(vec3(0.009, 0.017, 0.030), col * mix(vec3(0.72, 0.84, 1.02), vec3(1.0), live), shadeMul);
 
         gl_FragColor = vec4(col, alpha);
-        #include <colorspace_fragment>
         #include <fog_fragment>
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   // V71: 构造后再绑定共享纹理引用，避免 UniformsUtils.merge / ShaderMaterial 克隆 Texture 造成 WebGLTextures usedTimes>1 泄漏

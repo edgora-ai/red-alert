@@ -1,9 +1,9 @@
 // L0/L1 Pure Multiplayer Transport — Browser LAN WebSocket Client
 // Zero game-specific or i18n imports; supports injected `handlers.isEn` for localized errors.
 
-export function defaultLanWsUrl() {
+export function defaultLanWsUrl({ nativeHost = null, fallbackNativeUrl = 'ws://localhost:8080/ws' } = {}) {
   if (typeof location === 'undefined' || !location.host) return 'ws://localhost:8080/ws';
-  if (location.host === 'appassets.androidplatform.net') return 'ws://192.168.1.100:8080/ws';
+  if (nativeHost && location.host === nativeHost) return fallbackNativeUrl;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/ws`;
 }
@@ -177,5 +177,7 @@ export class LanClient {
   startMatch(seed = null) { return this.send({ type: 'startMatch', ...(seed ? { seed } : {}) }); }
   sendTurn(payload) { return this.send({ type: 'turn', ...payload }); }
   sendPause(paused) { return this.send({ type: 'pauseToggle', paused: !!paused }); }
-  sendMatchEnd() { return this.send({ type: 'matchEnd' }); }
+  sendMatchEnd(earlyLeave = false) {
+    return this.send({ type: 'matchEnd', earlyLeave: !!earlyLeave, matchOver: !earlyLeave });
+  }
 }

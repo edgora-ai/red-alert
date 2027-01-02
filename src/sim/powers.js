@@ -95,7 +95,8 @@ export function castPower(world, side, powerId, x, y) {
       const isTurret = e.kind === 'building' && !!e.weapon;
       if (!isVehicleOrAir && !isTurret) continue;
       e.stun = Math.max(e.stun || 0, power.stun);
-      e._stunAttacker = { side, dead: false, id: -1 };
+      e._stunAttackerId = -1;
+      e._stunAttackerSide = side;
       if (e.shield > 0) e.shield = 0;
       e.flash = 6;
       hits++;
@@ -701,7 +702,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         const px = t.x - u.x, py = t.y - u.y;
         const k = Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
         if (Math.hypot(px - k * dx, py - k * dy) > spec.width) continue;
-        if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttacker = u; }
+        if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttackerId = u.id; t._stunAttackerSide = u.side; }
         applyDamage(world, t, spec.dmg, 'energy', u);
         hits++;
       }
@@ -849,7 +850,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         const d = dist(u.x, u.y, t.x, t.y);
         if (d > spec.radius) continue;
         if (world.hostile(side, t.side)) {
-          if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttacker = u; }
+          if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttackerId = u.id; t._stunAttackerSide = u.side; }
           applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true, noCombo: true });
           world.fx.push({
             type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,
@@ -881,7 +882,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         .slice(0, spec.targets);
       for (const t of foes) {
         if (t.dead) continue;
-        if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttacker = u; }
+        if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttackerId = u.id; t._stunAttackerSide = u.side; }
         applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true });
         world.fx.push({
           type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,

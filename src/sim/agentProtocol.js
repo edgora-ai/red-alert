@@ -838,6 +838,9 @@ export function resolveAgentUnitIds(world, side, idsOrSelector, opts = {}) {
   return picked;
 }
 
+import { PLAYER_ALLOWED_COMMANDS, isPlayerAllowedCommand } from './commandHandlers.js';
+export { PLAYER_ALLOWED_COMMANDS, isPlayerAllowedCommand };
+
 const TYPE_ALIASES = {
   train: 'produce',
   construct: 'produce',
@@ -987,8 +990,14 @@ export function normalizeAgentAction(world, side, rawAction) {
   const lowerType = rawType.toLowerCase();
   let mappedType = TYPE_ALIASES[rawType]
     || TYPE_ALIASES_LOWER[lowerType]
-    || (world.commands.has(rawType) ? rawType : CANONICAL_COMMANDS_LOWER[lowerType])
-    || rawType;
+    || CANONICAL_COMMANDS_LOWER[lowerType]
+    || (world.commands.has(rawType) ? rawType : rawType);
+  if (!world.commands.has(mappedType)) {
+    return { error: `Unknown command "${rawType}"` };
+  }
+  if (!isPlayerAllowedCommand(mappedType)) {
+    return { error: `Command "${rawType}" is not allowed for player/agent execution` };
+  }
 
   const hasProduceTarget = Boolean(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade);
   const rawTx = rawAction.tx ?? rawAction.x;

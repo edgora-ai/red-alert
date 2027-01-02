@@ -244,13 +244,64 @@ export function createAudioBusGraph(ctx, {
     verb, verbIn, verbTone, delay, delayFb, delayTone,
   ];
 
+  // Fixed 15-bin spatial audio pool (5 stereo pan bins × 3 distance/LPF tiers) — zero per-shot AudioNode allocations or leaks!
+  const PAN_BINS = [-0.82, -0.42, 0, 0.42, 0.82];
+  const DIST_TIERS = [
+    { vol: 0.96, cutoff: Math.min(nyquistSafe, 17500), sendMul: 0.55 },
+    { vol: 0.58, cutoff: Math.min(nyquistSafe, 6200), sendMul: 0.88 },
+    { vol: 0.28, cutoff: Math.min(nyquistSafe, 2600), sendMul: 1.12 },
+  ];
+  const spatialPool = DIST_TIERS.map(tier => PAN_BINS.map(panVal => {
+    const g = ctx.createGain();
+    g.gain.value = tier.vol;
+    let tail = g;
+    if (ctx.createBiquadFilter) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = tier.cutoff;
+      lp.Q.value = 0.45;
+      tail.connect(lp);
+      tail = lp;
+      allNodes.push(lp);
+    }
+    if (ctx.createStereoPanner) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = panVal;
+      tail.connect(panner).connect(sfxBus);
+      allNodes.push(panner);
+    } else {
+      tail.connect(sfxBus);
+    }
+    if (verbIn) {
+      const send = ctx.createGain();
+      send.gain.value = Math.min(0.65, 0.42 * tier.sendMul);
+      tail.connect(send).connect(verbIn);
+      allNodes.push(send);
+      g._reverbSendNode = send;
+    }
+    g._panValue = panVal;
+    g._reverbSendValue = Math.min(0.65, 0.42 * tier.sendMul);
+    g.disposeChain = () => {};
+    allNodes.push(g);
+    return g;
+  }));
+
   return {
     master, comp, sfxBus, warmth, sfxFilter,
     ambienceBus, musicBus, musicFilter, voiceBus,
     verb, verbIn, verbTone, noiseBuf, pinkBuf,
     delay, delayFb, delayTone,
+    spatialPoolSize: PAN_BINS.length * DIST_TIERS.length,
     createSpatialOutput(x, y, cam, { biomeSend = 0.48 } = {}) {
-      return createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeSend });
+      const mix = computeSpatialMix(x, y, cam, { biomeSend, maxFreq: nyquistSafe });
+      const tierIdx = mix.vol >= 0.72 ? 0 : mix.vol >= 0.40 ? 1 : 2;
+      const panIdx = Math.max(0, Math.min(4, Math.round((mix.pan + 0.85) / 1.7 * 4)));
+      const bin = spatialPool[tierIdx][panIdx];
+      if (bin._reverbSendNode) {
+        bin._reverbSendNode.gain.value = mix.reverbSend;
+        bin._reverbSendValue = mix.reverbSend;
+      }
+      return bin;
     },
     dispose() {
       try { delayFb.gain.value = 0; } catch { /* ignore */ }

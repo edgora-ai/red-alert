@@ -48,18 +48,18 @@ export function groupOffsets(n) {
 }
 
 export function cmdMove(world, side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length), matchSpeed = false) {
-  // P2-11 塔防威胁提示：attackmove 落点 9 格内有"迷雾中"的敌方防御塔 → 预警（防无准备推进被瞬吃）
-  if (side === world.humanSide && mode === 'attackmove' && world.tickCount - (world.turretTipTick ?? -9999) > 1200) {
-    let hidden = 0;
+  // 塔防威胁提示：仅单机模式且仅针对「已侦察探索过但当前无实时视野(fog === 1)」的敌塔预警，绝不透视未探索黑雾(fog === 0)
+  if (!world.multiHuman && side === world.humanSide && mode === 'attackmove' && world.tickCount - (world.turretTipTick ?? -9999) > 1200) {
+    let scouted = 0;
     for (const b of world.entities.values()) {
       if (b.kind !== 'building' || !world.hostile(side, b.side) || b.dead || !b.weapon) continue;
       if (Math.hypot(b.x - x, b.y - y) > 9) continue;
-      if (world.fog[world.idx(Math.floor(b.x), Math.floor(b.y))] === 2) continue; // 可见的不用提醒
-      hidden++;
+      if (world.fog[world.idx(Math.floor(b.x), Math.floor(b.y))] !== 1) continue;
+      scouted++;
     }
-    if (hidden >= 2) {
+    if (scouted >= 2) {
       world.turretTipTick = world.tickCount;
-      world.messages.push({ side: 'player', text: `⚠ 目标区域疑似有 ${hidden} 座敌方防御塔（迷雾中），建议先侦察再推进！`, ttl: 200 });
+      world.messages.push({ side, text: `⚠ 目标区域侦察记忆中仍有 ${scouted} 座敌方防御塔，建议重新侦察再推进！`, ttl: 200 });
       world.events.push({ type: 'error' });
     }
   }

@@ -2,6 +2,7 @@
 
 import { LanClient, defaultLanWsUrl } from '../net/lanClient.js';
 import { P2pClient } from '../net/p2pClient.js';
+import { isPlayerAllowedCommand } from '../sim/commandHandlers.js';
 import { createStorageAdapter } from '../platform/storage.js';
 import { copyToClipboard, shareNative } from '../platform/runtime.js';
 import { PAINTS } from '../sim/roster.js';
@@ -337,6 +338,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onDisconnect: info => { if (inMatch && !info?.aiTakeover) onDisconnect?.(info); },
   }, {
     channelLabel: 'future-war-lockstep',
+    nativeHost: 'appassets.androidplatform.net',
+    nativeScheme: 'futurewar://play',
+    commandFilter: isPlayerAllowedCommand,
     defaultConfig: { preset: 'coop2v2', map: 'urban', modeKey: 'classic', fund: 5000, limit: 'auto' },
   });
 

@@ -12,6 +12,7 @@ import { PAINTS, resolveSeats } from '../src/sim/roster.js';
 import { getLanAddresses, attachWebSocket, writeWebSocketHandshake } from './shared/wsFrame.mjs';
 import { isAllowedCorsOrigin } from './shared/httpSecurity.mjs';
 import { LAN_ROOM_STATUS } from './shared/states.mjs';
+import { isPlayerAllowedCommand } from '../src/sim/agentProtocol.js';
 export { getLanAddresses };
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -376,7 +377,10 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       if (!side || !m.activeSides.has(side)) return;
       const turn = Number(msg.turn);
       if (!Number.isInteger(turn) || turn < m.nextBroadcastTurn || turn > m.nextBroadcastTurn + MAX_TURN_LOOKAHEAD) return;
-      const cmds = Array.isArray(msg.commands) ? msg.commands.slice(0, MAX_COMMANDS_PER_TURN) : [];
+      const rawCmds = Array.isArray(msg.commands) ? msg.commands.slice(0, MAX_COMMANDS_PER_TURN) : [];
+      const cmds = rawCmds
+        .filter(c => c && isPlayerAllowedCommand(c.type))
+        .map(c => { const { force: _f, ...safe } = c; return safe; });
       let bucket = m.submissions.get(turn);
       if (!bucket) { bucket = new Map(); m.submissions.set(turn, bucket); }
       if (!bucket.has(side)) {
@@ -398,7 +402,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       // (unless this caller explicitly left mid-match via `abort` -> hand their seat to AI without breaking others!)
       const allEnded = [...m.activeSides].every(s => m.endedSides.has(s));
       if (!allEnded) {
-        if (msg.earlyLeave && m.activeSides.has(side)) {
+        if ((msg.earlyLeave || !msg.matchOver) && m.activeSides.has(side)) {
           m.activeSides.delete(side);
           m.pendingTakeovers.push(side);
           broadcastRoom(room, {

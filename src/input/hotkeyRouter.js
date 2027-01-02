@@ -430,7 +430,19 @@ export function onKey(inp, e, down) {
       }
     }
     const isDigitKey = /^[1-9]$/.test(k) || /^Digit[1-9]$/.test(e.code || '');
-    if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9'].includes(k)) return;
+    if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f6', 'f9'].includes(k)) return;
+    const choiceCodeIdx = e.code === 'BracketLeft' || k === '[' ? 0
+      : (e.code === 'BracketRight' || k === ']' ? 1
+        : (e.code === 'Backslash' || k === '\\' ? 2 : -1));
+    if (noChordMod && choiceCodeIdx >= 0) {
+      const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
+      if (opts?.[choiceCodeIdx]) {
+        e.preventDefault?.();
+        w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[choiceCodeIdx].id });
+        inp.updateCursorState();
+        return;
+      }
+    }
     switch (k) {
       case 'tab':
         if (w.rift) { e.preventDefault?.(); inp.riftAction('nova'); }
@@ -532,15 +544,6 @@ export function onKey(inp, e, down) {
           if (pending?.choices?.[idx]) w.issueCommand(w.localSide, { type: 'pickModule', id: pending.choices[idx] });
         } else if (idx < 3) {
           inp.startPowerTarget(idx);
-        }
-        break;
-      }
-      case 'f5': case 'f7': case 'f8': {
-        const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
-        const idx = k === 'f5' ? 0 : k === 'f7' ? 1 : 2;
-        if (opts?.[idx]) {
-          e.preventDefault?.();
-          w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[idx].id });
         }
         break;
       }

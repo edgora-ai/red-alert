@@ -75,8 +75,12 @@ export function decodeP2pSignal(rawInput, { allowedPrefixes = [DEFAULT_OFFER_PRE
   return { prefix, payload };
 }
 
-export function buildP2pInviteUrl(offerToken, baseHref = (typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://rts.local/')) {
-  const rawBase = String(baseHref).includes('appassets.androidplatform.net') ? 'futurewar://play' : String(baseHref);
+export function buildP2pInviteUrl(
+  offerToken,
+  baseHref = (typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://rts.local/'),
+  { nativeHost = null, nativeScheme = null } = {},
+) {
+  const rawBase = (nativeHost && nativeScheme && String(baseHref).includes(nativeHost)) ? String(nativeScheme) : String(baseHref);
   const cleanBase = rawBase.split('?')[0].split('#')[0];
   return `${cleanBase}?p2p=${encodeURIComponent(offerToken)}`;
 }
@@ -229,10 +233,21 @@ export class P2pClient {
     seatBuilder = buildP2pSeats,
     defaultHostName = 'Host',
     defaultGuestName = 'Guest',
+    iceServers = null,
+    nativeHost = null,
+    nativeScheme = null,
+    commandFilter = null,
+    pongTimeoutMs = 10000,
   } = {}) {
     this.handlers = handlers;
     this.createPeerConnection = createPeerConnection
       || (cfg => (typeof RTCPeerConnection !== 'undefined' ? new RTCPeerConnection(cfg) : null));
+    this.iceConfig = Array.isArray(iceServers) && iceServers.length ? { iceServers } : STUN_CONFIG;
+    this.nativeHost = nativeHost;
+    this.nativeScheme = nativeScheme;
+    this.commandFilter = typeof commandFilter === 'function' ? commandFilter : null;
+    this.pongTimeoutMs = Math.max(4000, Number(pongTimeoutMs) || 10000);
+    this.lastPongAt = 0;
     this.offerPrefix = offerPrefix;
     this.answerPrefix = answerPrefix;
     this.channelLabel = channelLabel;
@@ -269,7 +284,7 @@ export class P2pClient {
 
   async createHostOffer(opts = {}) {
     this.disconnect();
-    const pc = this.createPeerConnection(STUN_CONFIG);
+    const pc = this.createPeerConnection(this.iceConfig);
     if (!pc) throw new Error(this._msg('WebRTC P2P is not supported in this browser', '当前浏览器不支持 WebRTC P2P 直连'));
     this.pc = pc;
     this.role = 'host';
@@ -292,7 +307,7 @@ export class P2pClient {
       hostName: this.name,
       config: this.config,
     }, { allowedPrefixes: [this.offerPrefix] });
-    return { token, url: buildP2pInviteUrl(token) };
+    return { token, url: buildP2pInviteUrl(token, undefined, { nativeHost: this.nativeHost, nativeScheme: this.nativeScheme }) };
   }
 
   async acceptOfferCreateAnswer(offerInput, guestName = this.defaultGuestName) {
@@ -306,7 +321,7 @@ export class P2pClient {
         `请粘贴房主生成的 P2P 邀请码（以 ${this.offerPrefix}: 开头）`,
       ));
     }
-    const pc = this.createPeerConnection(STUN_CONFIG);
+    const pc = this.createPeerConnection(this.iceConfig);
     if (!pc) throw new Error(this._msg('WebRTC P2P is not supported in this browser', '当前浏览器不支持 WebRTC P2P 直连'));
     this.pc = pc;
     this.role = 'guest';
@@ -382,8 +397,13 @@ export class P2pClient {
       if (this.dc !== dc) return;
       this.setState('connected');
       this.sendRaw({ type: 'hello', name: this.name });
+      this.lastPongAt = Date.now();
       clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => {
+        if (this.inMatch && this.lastPongAt && (Date.now() - this.lastPongAt) > this.pongTimeoutMs) {
+          this._handleLinkClosed();
+          return;
+        }
         if (this.dc?.readyState === 'open') this.sendRaw({ type: 'ping', t: Date.now() });
       }, 2200);
       this.handlers.onConnected?.(this);
@@ -410,7 +430,8 @@ export class P2pClient {
       return;
     }
     if (msg.type === 'pong') {
-      this.rttMs = Math.max(1, Date.now() - Number(msg.t || Date.now()));
+      this.lastPongAt = Date.now();
+      this.rttMs = Math.max(1, this.lastPongAt - Number(msg.t || this.lastPongAt));
       this.handlers.onRtt?.(this.rttMs);
       return;
     }
@@ -428,7 +449,11 @@ export class P2pClient {
       return;
     }
     if (msg.type === 'turn') {
-      this.combiner?.receivePeer(msg);
+      const rawCmds = Array.isArray(msg.commands) ? msg.commands : [];
+      const safeCmds = rawCmds
+        .filter(c => c && (!this.commandFilter || this.commandFilter(c.type)))
+        .map(c => { const { force: _f, ...safe } = c; return safe; });
+      this.combiner?.receivePeer({ ...msg, commands: safeCmds });
       return;
     }
     if (msg.type === 'pauseSync') {
