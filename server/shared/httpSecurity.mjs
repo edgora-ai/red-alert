@@ -99,8 +99,21 @@ export function isRequestWriteAuthorized(req, { bridgeToken = null, admin = fals
   return isLoopbackAddress(req?.socket?.remoteAddress);
 }
 
+function extractEmbeddedIpv4FromIpv6(host) {
+  if (!net.isIPv6(host)) return null;
+  const mPrefix = host.match(/^(?:::ffff:0:|::ffff:|64:ff9b::|64:ff9b:1::|::)(.+)$/i);
+  if (!mPrefix) return null;
+  const tail = mPrefix[1];
+  if (net.isIPv4(tail)) return tail;
+  const mHex = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  if (!mHex) return null;
+  const hi = parseInt(mHex[1], 16);
+  const lo = parseInt(mHex[2], 16);
+  return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+}
+
 function isBlockedSsrfHost(rawHostname, allowedHostsSet) {
-  const host = String(rawHostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const host = String(rawHostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!host) return 'Empty hostname';
   if (allowedHostsSet.has(host)) return null;
 
@@ -119,23 +132,8 @@ function isBlockedSsrfHost(rawHostname, allowedHostsSet) {
     return `Blocked obfuscated numeric IP host "${host}"`;
   }
 
-  // Normalize IPv4-mapped IPv6 addresses like ::ffff:169.254.169.254 or ::ffff:a9fe:a9fe
-  let ipv4 = null;
-  if (net.isIPv4(host)) {
-    ipv4 = host;
-  } else if (host.startsWith('::ffff:')) {
-    const tail = host.slice(7);
-    if (net.isIPv4(tail)) {
-      ipv4 = tail;
-    } else {
-      const mHex = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-      if (mHex) {
-        const hi = parseInt(mHex[1], 16);
-        const lo = parseInt(mHex[2], 16);
-        ipv4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
-      }
-    }
-  }
+  // Normalize IPv4 & IPv6-embedded IPv4 (::ffff:*, ::ffff:0:*, ::*, 64:ff9b::*)
+  const ipv4 = net.isIPv4(host) ? host : extractEmbeddedIpv4FromIpv6(host);
 
   if (ipv4) {
     const [a, b] = ipv4.split('.').map(Number);
@@ -175,7 +173,7 @@ export function validateOutboundLlmUrl(rawUrl, { allowedHosts = process.env.ANCH
   const allowSet = new Set(
     String(allowedHosts || '')
       .split(/[,，\s]+/)
-      .map(s => s.trim().toLowerCase())
+      .map(s => s.trim().toLowerCase().replace(/\.+$/, ''))
       .filter(Boolean),
   );
   const blockReason = isBlockedSsrfHost(parsed.hostname, allowSet);
@@ -196,11 +194,11 @@ export async function validateOutboundLlmUrlWithDns(
   } catch {
     return { ok: false, error: 'Invalid LLM baseUrl format' };
   }
-  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '');
   const allowSet = new Set(
     String(allowedHosts || '')
       .split(/[,，\s]+/)
-      .map(s => s.trim().toLowerCase())
+      .map(s => s.trim().toLowerCase().replace(/\.+$/, ''))
       .filter(Boolean),
   );
   if (allowSet.has(host) || net.isIP(host) || host === 'localhost') return syncCheck;
@@ -210,7 +208,7 @@ export async function validateOutboundLlmUrlWithDns(
   try {
     records = await resolver(host);
   } catch {
-    return syncCheck;
+    return { ok: false, error: `DNS lookup failed for "${host}"` };
   }
   for (const rec of Array.isArray(records) ? records : []) {
     const addr = typeof rec === 'string' ? rec : rec?.address;

@@ -181,7 +181,7 @@ export function createP2pTurnCombiner({ localSide, peerSide, sideOrder = null, o
     if (!localTurns.has(turn)) return;
     if (!peerDropped && !peerTurns.has(turn)) return;
     const lc = localTurns.get(turn) || [];
-    const pc = peerTurns.get(turn) || [];
+    const pc = peerDropped ? [] : (peerTurns.get(turn) || []);
     localTurns.delete(turn);
     peerTurns.delete(turn);
     const localFirst = compareSide(localSide, peerSide) <= 0;
@@ -211,8 +211,9 @@ export function createP2pTurnCombiner({ localSide, peerSide, sideOrder = null, o
       tryEmit(turn);
     },
     receivePeer({ turn, commands = [], checksum = null }) {
+      if (peerDropped) return;
       peerTurns.set(turn, Array.isArray(commands) ? commands : []);
-      if (!peerDropped && checksum && typeof checksum.tick === 'number' && checksum.hash) {
+      if (checksum && typeof checksum.tick === 'number' && checksum.hash) {
         peerHashes.set(checksum.tick, checksum.hash);
         checkHash(checksum.tick);
         pruneHashes(peerHashes);
@@ -406,6 +407,19 @@ export class P2pClient {
   _handleLinkClosed() {
     clearInterval(this.pingTimer);
     this.pingTimer = null;
+    const dc = this.dc;
+    const pc = this.pc;
+    this.dc = null;
+    this.pc = null;
+    this.rttMs = null;
+    if (dc) {
+      dc.onopen = dc.onmessage = dc.onerror = dc.onclose = null;
+      try { dc.close?.(); } catch { /* ignore */ }
+    }
+    if (pc) {
+      pc.onicecandidate = pc.ondatachannel = pc.onconnectionstatechange = null;
+      try { pc.close?.(); } catch { /* ignore */ }
+    }
     const wasInMatch = this.inMatch;
     let aiTakeover = false;
     if (this.inMatch && this.combiner) {
@@ -473,6 +487,7 @@ export class P2pClient {
       return;
     }
     if (msg.type === 'matchStart') {
+      if (this.state !== 'connected' || this.inMatch || this.role !== 'guest') return;
       this.beginLocalMatch(msg);
       return;
     }
@@ -485,6 +500,7 @@ export class P2pClient {
       return;
     }
     if (msg.type === 'pauseSync') {
+      if (!this.inMatch) return;
       this.handlers.onPauseSync?.({ paused: !!msg.paused, by: msg.by || this.peerName });
       return;
     }

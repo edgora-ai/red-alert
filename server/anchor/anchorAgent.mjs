@@ -102,6 +102,35 @@ function postJsonDirect(urlStr, { headers = {}, body = {}, timeoutMs = LLM_TIMEO
   });
 }
 
+async function readBoundedResponseText(res, maxBytes = 512 * 1024) {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = value instanceof Uint8Array ? value : Buffer.from(value);
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error(`LLM response exceeded ${maxBytes} bytes`);
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock?.(); } catch { /* ignore */ }
+    }
+    return Buffer.concat(chunks, total).toString('utf8');
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new Error(`LLM response exceeded ${maxBytes} bytes`);
+  }
+  return text;
+}
+
 async function postJsonSmart(urlStr, opts) {
   const check = await validateOutboundLlmUrlWithDns(urlStr);
   if (!check.ok) throw Object.assign(new Error(check.error), { statusCode: 400 });
@@ -117,7 +146,7 @@ async function postJsonSmart(urlStr, opts) {
     redirect: 'error',
     signal: AbortSignal.timeout(opts.timeoutMs || LLM_TIMEOUT_MS),
   });
-  const text = await res.text();
+  const text = await readBoundedResponseText(res, 512 * 1024);
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${text.slice(0, 160)}`);
   return JSON.parse(text);
 }
