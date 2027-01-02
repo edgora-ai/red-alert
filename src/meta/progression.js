@@ -48,6 +48,7 @@ function defaultCareer() {
     unlockedKeystones: [],
     activeKeystone: null,
     meritUnlocks: [],
+    fairMode: false,
     dailyRecords: {},
     dailyStreak: 0,
     lastDailyDate: null,
@@ -104,6 +105,7 @@ export function loadCareer(storage = null) {
       unlockedKeystones,
       activeKeystone,
       meritUnlocks,
+      fairMode: Boolean(raw.fairMode),
       dailyRecords,
       dailyStreak: Math.max(0, Math.floor(Number(raw.dailyStreak) || 0)),
       lastDailyDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.lastDailyDate || '')) ? raw.lastDailyDate : null,
@@ -200,6 +202,13 @@ export function purchaseMeritUnlock(id, storage = null) {
   career.meritUnlocks = [...owned];
   saveCareer(career, storage);
   return { ok: true, cost: def.cost, career };
+}
+
+export function setFairMode(enabled, storage = null) {
+  const career = loadCareer(storage);
+  career.fairMode = Boolean(enabled);
+  saveCareer(career, storage);
+  return { ok: true, fairMode: career.fairMode, career };
 }
 
 export function computeNearMissGoals(world, career, en = false) {
@@ -530,6 +539,7 @@ export function importCommanderProfile(code, storage = null) {
     unlockedKeystones: cleanKeystones,
     activeKeystone: cleanActiveKs,
     meritUnlocks: cleanUnlocks,
+    fairMode: Boolean(rawC.fairMode),
     dailyRecords: cleanDaily,
     dailyStreak: Math.max(0, Math.floor(Number(rawC.dailyStreak) || 0)),
     lastDailyDate: /^\d{4}-\d{2}-\d{2}$/.test(String(rawC.lastDailyDate || '')) ? rawC.lastDailyDate : null,

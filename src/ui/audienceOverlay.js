@@ -462,7 +462,7 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
       + `<div class="acd-llm-grid">`
       + `<select id="audLlmProv"><option value="openai"${llmProviderInput === 'openai' ? ' selected' : ''}>OpenAI / DeepSeek / Ollama</option><option value="anthropic"${llmProviderInput === 'anthropic' ? ' selected' : ''}>Anthropic</option><option value="gemini"${llmProviderInput === 'gemini' ? ' selected' : ''}>Gemini</option></select>`
       + `<input id="audLlmModel" type="text" value="${esc(llmModelInput)}" placeholder="${en ? 'Model (e.g. deepseek-chat)' : '模型名 (如 deepseek-chat / qwen2.5)'}" />`
-      + `<input id="audLlmUrl" type="text" value="${esc(llmUrlInput)}" placeholder="${en ? 'API Base URL (e.g. http://192.168.4.12:11434/v1)' : 'API 地址 (如 https://api.deepseek.com/v1)'}" />`
+      + `<input id="audLlmUrl" type="text" value="${esc(llmUrlInput)}" placeholder="${en ? 'API Base URL (e.g. http://127.0.0.1:11434/v1)' : 'API 地址 (如 https://api.deepseek.com/v1)'}" />`
       + `<input id="audLlmKey" type="password" value="${esc(llmKeyInput)}" placeholder="${anchorBrain.hasApiKey ? (en ? 'API Key configured (leave blank to keep)' : '已配 Key（留空保持不变）') : (en ? 'API Key (optional for local Ollama)' : 'API Key（本地 Ollama 可留空）')}" />`
       + `<button type="button" id="audLlmSaveBtn">💾 ${en ? 'Apply LLM Brain' : '启用真 LLM 主播脑'}</button>`
       + `</div>`

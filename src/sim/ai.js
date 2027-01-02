@@ -287,9 +287,10 @@ export class Commander {
     if (!owned.includes('barracks')) return 'barracks';
     if (!owned.includes('factory')) return 'factory';
     if (!isEasy && !owned.includes('radar')) return 'radar';
-    // V64 防空应急响应：侦测到敌方空中单位且雷达在线时，优先补齐最多 2 座防空导弹阵地
+    // V64 防空应急响应：侦测到敌方空中单位且雷达在线时，优先补齐最多 2 座防空导弹阵地（标准/简单尊重战争迷雾）
+    const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
     if (!isEasy && owned.includes('radar') && owned.filter(x => x === 'sam').length < 2
-      && w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly)) {
+      && w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly && (!fairFog || isEntitySeenBySide(w, s, u)))) {
       return 'sam';
     }
     if (!isEasy && owned.includes('radar') && !owned.includes('npower')) return 'npower';
@@ -369,7 +370,8 @@ export class Commander {
       let item;
       if (wantHover) item = 'hovercraft';
       else {
-        const playerAir = w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly);
+        const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
+        const playerAir = w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly && (!fairFog || isEntitySeenBySide(w, s, u)));
         let cycle = this.personality.id === 'iron'
           ? ['tyrant', 'tyrant', 'tyrant', 'hunter', 'tyrant']
           : this.personality.id === 'guerrilla'
@@ -420,7 +422,8 @@ export class Commander {
             cycle = hasRadar && hasNPower ? ['tyrant', 'hunter', 'hunter', 'tyrant', 'apoc'] : ['tyrant', 'hunter', 'hunter', 'tyrant'];
           }
         } else if (!isEasy && hasRadar) {
-          const foeHeavy = w.opponents(s, 'unit').filter(u => ['apoc', 'titan', 'tyrant', 'prism'].includes(u.type)).length;
+          const foeHeavy = w.opponents(s, 'unit').filter(u =>
+            ['apoc', 'titan', 'tyrant', 'prism'].includes(u.type) && (!fairFog || isEntitySeenBySide(w, s, u))).length;
           if (foeHeavy >= 3 && !docId) {
             cycle = hasNPower ? ['apoc', 'tyrant', 'apoc', 'mlrs'] : ['tyrant', 'mlrs', 'tyrant', 'hunter'];
           } else if (foeHeavy >= 3 && docId) {
@@ -531,9 +534,10 @@ export class Commander {
       return;
     }
     if ((this.diff.incomeMul ?? 1) < 0.8) return;
-    // V64 伺机劫车：普通/困难 AI 工程师发现 14 格内有瘫痪或残血的高价值敌方重型载具时主动冲锋劫车！
+    // V64 伺机劫车：普通/困难 AI 工程师发现 14 格内有瘫痪或残血的高价值敌方重型载具时主动冲锋劫车（普通难度尊重战争迷雾）
+    const fairFog = (this.diff.incomeMul ?? 1) <= 1.05;
     const hijackTargets = w.opponents(s, 'unit').filter(f =>
-      (UNITS[f.type]?.cost || 0) >= 1100 && canHijackTarget(w, s, f));
+      (UNITS[f.type]?.cost || 0) >= 1100 && canHijackTarget(w, s, f) && (!fairFog || isEntitySeenBySide(w, s, f)));
     if (hijackTargets.length) {
       for (const u of engs) {
         if (u.path) continue;
