@@ -50,9 +50,10 @@ export function createSaveController(app) {
   function syncLobbyFromSnapshot(restored) {
     if (typeof document === 'undefined' || !restored) return;
     const meta = restored.meta || {};
-    const modeKey = restored.modeKey || restored.world?.modeKey || meta.modeKey || 'classic';
-    const missionId = restored.mission || restored.world?.campaignState?.missionId || meta.missionId || null;
-    const mapKey = restored.map || restored.world?.mapType || meta.mapType || null;
+    const w = restored.match?.world || restored.world;
+    const modeKey = restored.modeKey || w?.modeKey || meta.modeKey || 'classic';
+    const missionId = restored.mission || w?.campaignState?.missionId || meta.missionId || null;
+    const mapKey = restored.map || w?.mapType || meta.mapType || null;
     for (const b of document.querySelectorAll('.mode-btn')) {
       const on = b.dataset.mode === modeKey;
       b.classList.toggle('active', on);

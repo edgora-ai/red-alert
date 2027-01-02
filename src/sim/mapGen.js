@@ -332,11 +332,11 @@ export function applyApexStart(world) {
     world.credits[side] = Math.max(world.credits[side], 10000);
     const yard = world.buildingsOf(side).find(b => isCommandHub(b));
     if (!yard) continue;
-    for (const btype of ['barracks', 'factory', 'radar', 'npower']) placeNear(side, btype, yard);
+    for (const btype of ['barracks', 'factory', 'radar', 'npower', 'sam']) placeNear(side, btype, yard);
     world.upgrades[side].owned.add('super');
     world.superCd[side] = 45 * TICK_RATE; // 45s 后即可爆发离子炮 / 战术核弹对轰
     const roster = faction === 'player'
-      ? ['titan', 'prism', 'aurora', 'reaper', 'gunship', 'mlrs', 'vanguard']
+      ? ['titan', 'prism', 'aurora', 'reaper', 'ghost', 'gunship', 'mlrs', 'vanguard']
       : ['apoc', 'kirov', 'carrier', 'tyrant', 'mlrs', 'volkov'];
     roster.forEach((type, idx) => {
       const u = spawnOpen(side, type, yard);

@@ -51,6 +51,7 @@ export function createRoomAudienceState(room) {
     lastAutoAnchorAt: 0,    // wall ms of last built-in legacy auto-voice line
     anchorBusyUntilMs: 0,   // estimated wall ms when queued spoken anchor clips finish airing
     _voiceChain: Promise.resolve(),
+    _voiceEpoch: 0,
     autoSpeakerToggle: 0,
     seenCombatEvents: new WeakSet(),
     viewerCheerAt: new Map(),
@@ -207,6 +208,9 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     });
   };
 
+  if (priority >= 4) aud._voiceEpoch = (aud._voiceEpoch || 0) + 1;
+  const myVoiceEpoch = aud._voiceEpoch || 0;
+
   // Start synthesizing ALL beats in parallel, serialize release per room via `_voiceChain` so Beat 0/1 never interleave across exchanges!
   if (ttsService && payload.tts !== false) {
     const tasks = entries.map(entry => {
@@ -234,10 +238,12 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     });
 
     aud._voiceChain = (aud._voiceChain || Promise.resolve()).then(async () => {
+      if (priority < 4 && (aud._voiceEpoch || 0) !== myVoiceEpoch) return;
       let playbackTailMs = priority >= 4 ? Date.now() : (isStreamFollowUp ? Math.max(Date.now(), aud._lastVoiceTailMs || prevTailMs) : prevTailMs);
       for (let i = 0; i < tasks.length; i++) {
         const ready = await tasks[i];
         if (!ready || ready._dropped || room.status === ROOM_STATUS.DELETED) continue;
+        if (priority < 4 && (aud._voiceEpoch || 0) !== myVoiceEpoch) break;
         const tReady = Date.now();
         if (priority < 4 && (tReady - ready.createdAt) > 12000) continue;
         const durSec = Math.max(1.2, ready.estSpeakSec || 2.6);

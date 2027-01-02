@@ -43,7 +43,7 @@ const MOBILE_ONBOARD_EN = {
   produce_build: [
     '2. Build & Expand',
     'Tap the bottom-right Build button to open the slide-over drawer; when a building finishes, tap green terrain or ⚡ Auto-Place.',
-    'Tap 🤖 in the top bar anytime to automate power & harvesters',
+    'Open the top-right ⚙ menu anytime to toggle Auto-Macro power & harvesters',
   ],
   cast_skill: [
     '3. Tactical Powers & Ultimates',
@@ -228,7 +228,7 @@ export class OnboardingCoach {
         : (isEnLang ? 'Pilot your Falcon hero: press [Z] for Phase Blink (tap again for Echo Slash!) or [W] to activate Aegis Field and absorb damage.' : '操控「白隼」指挥机：按 [Z] 相位折跃切入（4s 内再按触发回斩！），或按 [W] 开启神盾力场吸伤反爆！');
       hintTxt = isTouch
         ? (isEnLang ? 'Pick up glowing Star Orbs & tap upgrade cards as they pop up' : '拾取战场星核球并在弹窗出现时直接点选模块升级')
-        : (isEnLang ? 'Collect glowing Star Orbs & reach Lv2/Lv4 to draft Falcon modules with [F2/F3/F4]' : '拾取战场星核球并在 65s/140s 触发白隼模块三选一（[F2/F3/F4]）');
+        : (isEnLang ? 'Collect glowing Star Orbs & draft Falcon modules at 65s / 140s with [F2/F3/F4]' : '拾取战场星核球并在 65s/140s 触发白隼模块三选一（[F2/F3/F4]）');
     } else if (isRift && step.id === 'surge_finish') {
       descTxt = isTouch
         ? (isEnLang ? 'Score eliminations to charge Star Nova to 100%, then tap Nova and drag to stun enemies & heal allies!' : '击毁敌军或占核将「星穹裂变」充能至 100%，轻点「裂变」选点引爆大范围瘫痪与友军急救！')

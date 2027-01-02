@@ -396,12 +396,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function createMatchRoom(opts = {}) {
-    const staleBefore = Date.now() - 20 * 60 * 1000, idleRunBefore = Date.now() - 30 * 60 * 1000;
+    const nowWall = Date.now();
+    const staleBefore = nowWall - 20 * 60 * 1000, idleRunBefore = nowWall - 30 * 60 * 1000, maxRunAgeBefore = nowWall - 60 * 60 * 1000;
     for (const r of [...matches.values()]) {
       const lastAct = Math.max(r.createdAt || 0, ...r.seatMeta.map(s => s.lastActWallMs || 0));
+      const worldTick = r.match?.world?.tickCount || 0;
       const stale = (r.status === ROOM_STATUS.WAITING && (r.createdAt || 0) < staleBefore)
         || (r.status === ROOM_STATUS.RUNNING && r.paused && (r.pausedAtMs || r.createdAt || 0) < staleBefore)
-        || (r.status === ROOM_STATUS.RUNNING && !r.showrunnerOwned && lastAct < idleRunBefore && r.tickCount === 0);
+        || (r.status === ROOM_STATUS.RUNNING && !r.showrunnerOwned && lastAct < idleRunBefore && (worldTick === 0 || r.stepMode || (r.createdAt || 0) < maxRunAgeBefore));
       if (stale) { stopLoop(r); r.status = ROOM_STATUS.DELETED; flushDirectorWaiters(r, 'ROOM_CLOSED'); matches.delete(r.id); }
     }
     const activeCount = [...matches.values()].filter(r => r.status === ROOM_STATUS.WAITING || r.status === ROOM_STATUS.RUNNING).length;
