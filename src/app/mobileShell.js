@@ -20,6 +20,8 @@ import {
   SHORT_EN_UNIT, SHORT_EN_POWER, sanitizeMobilePrompt, buildMobileHelpHtml,
   buildItemInfoHtml, computeBestProdProgress, buildMobileInspectCard,
 } from './mobileFormatters.js';
+import { createMobilePowerBar } from '../../packages/platform-ui/mobilePowerBar.js';
+import { createMobileModalStack } from '../../packages/platform-ui/mobileModalStack.js';
 
 export { sanitizeMobilePrompt, buildMobileInspectCard };
 
@@ -114,36 +116,53 @@ export function createMobileShell(app) {
   let lastCmdIdsKey = '';
   let lastSelCardSig = '';
   let inspectTarget = null; // { id, until }
-  let lastPowerSig = '';
   let lastFilterSig = '';
   let batchQty = 1;
   let sellArmedUntil = 0;
   let sellArmedKey = '';
-  let pausedByBackSettings = false;
   let skipAutoZoomOnce = false;
   let lastInfoPopItem = null;
   let lastInfoPopReadOnly = false;
   let portraitDismissed = false;
   const lastGrpTap = {};
 
-  function hasBlockingModalOpen() {
-    if (typeof document === 'undefined') return false;
-    if (document.querySelector('dialog[open]')) return true;
-    for (const id of ['helpPanel', 'techTreePanel']) {
-      const el = $(id);
-      if (el && !el.hidden && !el.classList.contains('hidden')) return true;
-    }
-    return false;
-  }
-
-  function maybeResumeBackPause() {
-    if (!pausedByBackSettings) return;
-    const setEl = $('settings');
-    if (setEl && !setEl.classList.contains('hidden')) return;
-    if (hasBlockingModalOpen()) return;
-    pausedByBackSettings = false;
-    if (app.game?.started && !app.renderer?.contextLost) app.game.paused = false;
-  }
+  const modalStack = createMobileModalStack({
+    getElementById: $,
+    isPortraitGuardOpen: () => Boolean(portraitGuard && !portraitGuard.hidden),
+    dismissPortraitGuard: () => { portraitDismissed = true; if (portraitGuard) portraitGuard.hidden = true; },
+    isInfoPopOpen: () => Boolean(unitInfoPop && !unitInfoPop.hidden),
+    dismissInfoPop: () => { if (unitInfoPop) unitInfoPop.hidden = true; },
+    isDrawerOpen: () => drawerOpen,
+    closeDrawer: () => setDrawerOpen(false),
+    isMatchActive: () => Boolean(app.game?.started && app.world),
+    isMatchEnded: () => Boolean(app.world?.winner),
+    canPauseMatch: () => Boolean(!app.lockstep && !app.arena?.active),
+    isPaused: () => Boolean(app.game?.paused),
+    setPaused: v => { if (app.game && (v || (app.game.started && !app.renderer?.contextLost))) app.game.paused = v; },
+    onOpenSettings: () => app.saves?.renderSaveSlots?.(),
+    onReturnToLobby: () => app.returnToLobby?.(),
+    onCancelActiveMode: () => {
+      const world = app.world;
+      const input = app.input;
+      const me = world?.localSide;
+      if (world?.sides?.[me]?.placing) {
+        world.issueCommand(me, { type: 'cancelPlace' });
+        return true;
+      }
+      if (input && (input.attackMove || input.patrolMode || input.reverseMode || input.forceFireMode || input.superTarget || app.game?.powerTarget || app.game?.blinkTarget || app.game?.novaTarget)) {
+        input.clearAimModes();
+        input.updateCursorState?.();
+        return true;
+      }
+      if (input && (input.touchMode === 'box' || input.touchAddMode)) {
+        input.setTouchMode('pan');
+        input.setTouchAddMode(false);
+        return true;
+      }
+      return false;
+    },
+  });
+  const maybeResumeBackPause = () => modalStack.maybeResumeBackPause();
 
   function resetMatchState(restored = false) {
     setDrawerOpen(false);
@@ -153,7 +172,7 @@ export function createMobileShell(app) {
     lastCmdSig = '';
     lastCmdIdsKey = '';
     lastSelCardSig = '';
-    lastPowerSig = '';
+    powerBar.clear();
     lastFilterSig = '';
     alertCursor = 0;
     lastPlacing = null;
@@ -162,7 +181,7 @@ export function createMobileShell(app) {
     skipAutoZoomOnce = !!restored;
     lastInfoPopItem = null;
     lastInfoPopReadOnly = false;
-    pausedByBackSettings = false;
+    modalStack.reset();
     if (unitInfoPop) unitInfoPop.hidden = true;
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.remove(
@@ -584,33 +603,27 @@ export function createMobileShell(app) {
     triggerHaptic('tap');
   });
 
-  // Always-accessible Floating Commander Powers / Surge / Doctrine Dock
-  powerDockEl?.addEventListener('click', e => {
-    const btn = e.target?.closest?.('button[data-mpow]');
-    if (!btn) return;
-    e.stopPropagation();
-    const cmd = btn.dataset.mpow;
-    if (btn.classList.contains('cooling')) {
-      triggerHaptic('tap');
-      return;
-    }
-    const w = app.world;
-    const input = app.input;
-    if (!w || !input) return;
-    app.sound?.unlock?.();
-    const me = w.localSide;
-    if (cmd.startsWith('power:')) {
-      const idx = parseInt(cmd.slice(6), 10);
-      input.startPowerTarget?.(idx);
-      triggerHaptic('command');
-    } else if (cmd === 'surge') {
-      w.issueCommand(me, { type: 'surge' });
-      triggerHaptic('heavy');
-    } else if (cmd === 'doctrine') {
-      w.issueCommand(me, { type: 'doctrineProtocol' });
-      triggerHaptic('heavy');
-    }
-    syncUi();
+  // Always-accessible Floating Commander Powers / Surge / Doctrine Dock (Platform UI component)
+  const powerBar = createMobilePowerBar(powerDockEl, {
+    onCoolingTap: () => triggerHaptic('tap'),
+    onActivate: cmd => {
+      const w = app.world;
+      const input = app.input;
+      if (!w || !input) return;
+      app.sound?.unlock?.();
+      const me = w.localSide;
+      if (cmd.startsWith('power:')) {
+        input.startPowerTarget?.(parseInt(cmd.slice(6), 10));
+        triggerHaptic('command');
+      } else if (cmd === 'surge') {
+        w.issueCommand(me, { type: 'surge' });
+        triggerHaptic('heavy');
+      } else if (cmd === 'doctrine') {
+        w.issueCommand(me, { type: 'doctrineProtocol' });
+        triggerHaptic('heavy');
+      }
+      syncUi();
+    },
   });
 
   // 3-Slot Compact Thumb Control Groups (Pointer events eliminate ghost mousedown + dead-ID pruning!)
@@ -668,11 +681,7 @@ export function createMobileShell(app) {
   }
 
   // Wire Settings Quick Menu, close X & backdrop dismiss
-  const closeSettings = () => {
-    const s = $('settings');
-    if (s) s.classList.add('hidden');
-    maybeResumeBackPause();
-  };
+  const closeSettings = () => modalStack.closeSettings();
   settingsCloseBtn?.addEventListener('click', e => { e.stopPropagation(); closeSettings(); triggerHaptic('tap'); });
   if (isTouchUi) {
     $('canvasWrap')?.addEventListener('pointerdown', () => {
@@ -985,8 +994,7 @@ export function createMobileShell(app) {
   function renderPowerDock(w, me, en) {
     if (!powerDockEl) return;
     if (w.rift || w.observing || w.replaying || w.winner) {
-      powerDockEl.hidden = true;
-      lastPowerSig = '';
+      powerBar.clear();
       return;
     }
     const pills = [];
@@ -995,11 +1003,11 @@ export function createMobileShell(app) {
     const surgeActive = (rw?.surgeActiveUntil || 0) > w.tickCount;
     if (surgeActive) {
       const rem = Math.max(1, Math.ceil(((rw.surgeActiveUntil || 0) - w.tickCount) / 30));
-      pills.push({ id: 'surge', icon: '🔥', lbl: en ? `SURGE ${rem}s` : `狂热 ${rem}s`, cls: 'cooling surge active' });
+      pills.push({ id: 'surge', icon: '🔥', lbl: en ? `SURGE ${rem}s` : `狂热 ${rem}s`, cls: 'cooling surge active', cooling: true });
     } else if (surgePct >= 100) {
       pills.push({ id: 'surge', icon: '🔥', lbl: en ? 'SURGE!' : '战术狂热!', cls: 'ready pulse surge' });
     } else {
-      pills.push({ id: 'surge', icon: '🔥', lbl: `${surgePct}%`, cls: 'cooling surge-charge' });
+      pills.push({ id: 'surge', icon: '🔥', lbl: `${surgePct}%`, cls: 'cooling surge-charge', cooling: true });
     }
     const docSt = getDoctrineProtocol(w, me);
     if (docSt && !app.game?.paused) {
@@ -1008,7 +1016,7 @@ export function createMobileShell(app) {
         pills.push({ id: 'doctrine', icon: docSt.spec.icon || '💎', lbl: dLbl, cls: 'ready doctrine' });
       } else {
         const sec = Math.max(1, Math.ceil((docSt.activeTicks > 0 ? docSt.activeTicks : (docSt.cdTicks || 0)) / 30));
-        pills.push({ id: 'doctrine', icon: docSt.spec.icon || '💎', lbl: `${sec}s`, cls: 'cooling doctrine' });
+        pills.push({ id: 'doctrine', icon: docSt.spec.icon || '💎', lbl: `${sec}s`, cls: 'cooling doctrine', cooling: true });
       }
     }
     const powers = factionPowers(w.sides?.[me]?.faction || 'player') || [];
@@ -1020,21 +1028,10 @@ export function createMobileShell(app) {
       if (st?.ok) {
         pills.push({ id: `power:${idx}`, icon: '⚡', lbl: shortName, cls: 'ready' });
       } else if (st?.cd > 0) {
-        pills.push({ id: `power:${idx}`, icon: '⚡', lbl: `${Math.ceil(st.cd / 30)}s`, cls: 'cooling' });
+        pills.push({ id: `power:${idx}`, icon: '⚡', lbl: `${Math.ceil(st.cd / 30)}s`, cls: 'cooling', cooling: true });
       }
     });
-    if (!pills.length) {
-      powerDockEl.hidden = true;
-      lastPowerSig = '';
-      return;
-    }
-    const sig = pills.map(p => `${p.id}:${p.cls}:${p.lbl}`).join('|');
-    powerDockEl.hidden = false;
-    if (sig === lastPowerSig) return;
-    lastPowerSig = sig;
-    powerDockEl.innerHTML = pills
-      .map(p => `<button type="button" class="mpow-btn ${p.cls}" data-mpow="${p.id}"${p.cls.includes('cooling') ? ' aria-disabled="true"' : ''}><span>${p.icon}</span><b>${p.lbl}</b></button>`)
-      .join('');
+    powerBar.render(pills);
   }
 
   function syncCmdBarScrollAffordance() {
@@ -1642,74 +1639,7 @@ export function createMobileShell(app) {
     }
   }
 
-  function handleAndroidBack() {
-    if (typeof document === 'undefined') return false;
-    if (portraitGuard && !portraitGuard.hidden) {
-      portraitDismissed = true;
-      portraitGuard.hidden = true;
-      return true;
-    }
-    const openDialogs = [...document.querySelectorAll('dialog[open]')];
-    if (openDialogs.length) {
-      openDialogs[openDialogs.length - 1].close();
-      return true;
-    }
-    if (unitInfoPop && !unitInfoPop.hidden) {
-      unitInfoPop.hidden = true;
-      return true;
-    }
-    for (const id of ['helpPanel', 'techTreePanel', 'audienceConsoleDrawer']) {
-      const el = $(id);
-      if (el && !el.hidden && !el.classList.contains('hidden')) {
-        if (id === 'audienceConsoleDrawer') el.hidden = true;
-        el.classList.add('hidden');
-        maybeResumeBackPause();
-        return true;
-      }
-    }
-    if (drawerOpen) {
-      setDrawerOpen(false);
-      return true;
-    }
-    const settings = $('settings');
-    if (settings && !settings.classList.contains('hidden')) {
-      closeSettings();
-      return true;
-    }
-    const input = app.input;
-    const world = app.world;
-    if (app.game?.started && world?.winner) {
-      app.returnToLobby?.();
-      return true;
-    }
-    if (app.game?.started && world && !world.winner) {
-      const me = world.localSide;
-      if (world.sides?.[me]?.placing) {
-        world.issueCommand(me, { type: 'cancelPlace' });
-        return true;
-      }
-      if (input && (input.attackMove || input.patrolMode || input.reverseMode || input.forceFireMode || input.superTarget || app.game.powerTarget || app.game.blinkTarget || app.game.novaTarget)) {
-        input.clearAimModes();
-        input.updateCursorState?.();
-        return true;
-      }
-      if (input && (input.touchMode === 'box' || input.touchAddMode)) {
-        input.setTouchMode('pan');
-        input.setTouchAddMode(false);
-        return true;
-      }
-      if (settings) {
-        app.saves?.renderSaveSlots?.();
-        settings.classList.remove('hidden');
-        if (!app.lockstep && !app.arena?.active && !app.game.paused) {
-          app.game.paused = true;
-          pausedByBackSettings = true;
-        }
-        return true;
-      }
-    }
-    return false;
-  }
+  const handleAndroidBack = () => modalStack.handleBack();
 
   const onCloseDrawerEv = () => setDrawerOpen(false);
   const onLangChangeEv = () => {
@@ -1762,6 +1692,7 @@ export function createMobileShell(app) {
     openMobileHelp,
     handleAndroidBack,
     destroy() {
+      powerBar.destroy();
       if (timer) clearInterval(timer);
       if (evaObs) evaObs.disconnect();
       if (settingsObs) settingsObs.disconnect();

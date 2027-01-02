@@ -459,8 +459,13 @@ export function createAgentArenaServer({
           return replyJson(req, res, out.ok ? 200 : 404, out);
         }
 
+        if (pathname === '/api/arena/games' && req.method === 'GET') {
+          return replyJson(req, res, 200, { ok: true, games: manager.listGames() });
+        }
+
         if (pathname === '/api/arena/catalog' && req.method === 'GET') {
-          return replyJson(req, res, 200, manager.getCatalog());
+          const gameId = url.searchParams.get('gameId') || 'red-alert';
+          return replyJson(req, res, 200, manager.getCatalog(gameId));
         }
 
         if (pathname === '/api/arena/viewers' && req.method === 'GET') {

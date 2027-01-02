@@ -9,9 +9,19 @@ export const MCP_PROTOCOL_VERSION = '2024-11-05';
 
 export const MCP_TOOLS = [
   {
-    name: 'arena_get_catalog',
-    description: 'Get the Red Alert game catalog: units, buildings, upgrades, commander powers, maps, modes, and action command syntax.',
+    name: 'arena_list_games',
+    description: 'List all registered multi-game RTS cartridges available on this Arena Platform (e.g. "red-alert", "dune-rts") with supported presets, maps, and capabilities.',
     inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'arena_get_catalog',
+    description: 'Get the game catalog for a registered cartridge (default "red-alert"; also supports "dune-rts"): units, buildings, maps, modes, and allowed command syntax.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        gameId: { type: 'string', default: 'red-alert', description: 'Game cartridge ID (e.g. "red-alert" or "dune-rts").' },
+      },
+    },
   },
   {
     name: 'arena_list_matches',
@@ -24,6 +34,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        gameId: { type: 'string', default: 'red-alert', description: 'Game cartridge ID (e.g. "red-alert" or "dune-rts").' },
         preset: { type: 'string', enum: ['agent_vs_agent', 'human_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'], default: 'agent_vs_agent' },
         map: { type: 'string', enum: ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'], default: 'standard' },
         modeKey: { type: 'string', enum: ['classic', 'apex', 'blitz', 'fast', 'rift', 'standoff', 'neutral'], default: 'classic' },
@@ -163,12 +174,15 @@ export const MCP_TOOLS = [
 
 export async function callMcpTool(manager, name, args = {}, ctx = {}) {
   switch (name) {
+    case 'arena_list_games':
+      return { games: manager.listGames() };
     case 'arena_get_catalog':
-      return manager.getCatalog();
+      return manager.getCatalog(args.gameId || 'red-alert');
     case 'arena_list_matches':
       return { matches: manager.listMatches() };
     case 'arena_create_match': {
       const room = manager.createMatchRoom({
+        gameId: args.gameId || 'red-alert',
         preset: args.preset || 'agent_vs_agent',
         map: args.map ?? args.mapId ?? 'standard',
         modeKey: args.modeKey || 'classic',
