@@ -668,7 +668,7 @@ function spawnSellSurvivors(world, side, b, def) {
 
 export function cmdSell(world, side, id) {
   const b = world.entities.get(id);
-  if (!b || b.kind !== 'building' || b.side !== side || BUILDINGS[b.type]?.neutral) return false;
+  if (!b || b.dead || b.kind !== 'building' || b.side !== side || BUILDINGS[b.type]?.neutral) return false;
   const def = BUILDINGS[b.type];
   const baseRefund = Math.floor(def.cost / 2);
   const queueRefund = world.refundQueuedProduction(side, b);

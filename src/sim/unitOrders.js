@@ -47,7 +47,9 @@ export function groupOffsets(n) {
   return Array.from({ length: n }, (_, i) => OFFSETS[i % OFFSETS.length]);
 }
 
-export function cmdMove(world, side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length), matchSpeed = false) {
+export function cmdMove(world, side, ids, x, y, mode, queued = false, offs = null, matchSpeed = false) {
+  if (!Array.isArray(ids) || !ids.length || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (!offs) offs = groupOffsets(ids.length);
   // 塔防威胁提示：仅单机模式且仅针对「已侦察探索过但当前无实时视野(fog === 1)」的敌塔预警，绝不透视未探索黑雾(fog === 0)
   if (!world.multiHuman && side === world.humanSide && mode === 'attackmove' && world.tickCount - (world.turretTipTick ?? -9999) > 1200) {
     let scouted = 0;
@@ -95,6 +97,7 @@ export function cmdMove(world, side, ids, x, y, mode, queued = false, offs = gro
 
 // PR #24+V75 右键拖拽战术阵型展开（前坦/中锋/后炮/空军自动分排，支持水平横排、凹形包抄弧形阵与 Ctrl 匀速协同推进）
 export function cmdFormation(world, side, ids, x0, y0, x1, y1, mode = 'move', arc = false, queued = false, matchSpeed = false) {
+  if (!Array.isArray(ids) || !Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) return false;
   const orderType = mode === 'attackmove' ? 'attackmove' : 'move';
   const units = [];
   for (const id of ids || []) {
@@ -222,6 +225,9 @@ export function popQueued(world, u) {
 }
 
 export function cmdPatrol(world, side, ids, x, y, queued = false) {
+  if (!Array.isArray(ids) || !ids.length || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  x = clamp(x, 1, world.w - 1);
+  y = clamp(y, 1, world.h - 1);
   for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
@@ -266,6 +272,7 @@ export function cmdToggleHoldFire(world, side, ids) {
 }
 
 export function cmdHold(world, side, ids, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
@@ -366,6 +373,7 @@ export function cmdCallEscort(world, side, targetId, maxEscorts = 2) {
 }
 
 export function cmdAttack(world, side, ids, targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const t = world.entities.get(targetId);
   if (!t || world.allied(side, t.side)) return false;
   // V192: 未被反隐侦测到的敌方隐形单位不可通过手动右键指令远距点名锁定
@@ -458,6 +466,7 @@ export function cmdForceFire(world, side, ids, x, y, queued = false) {
 }
 
 export function cmdAttackBridge(world, side, ids, bridgeId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const br = bridgeById(world, bridgeId);
   if (!br || !br.destructible || br.broken) return false;
   let issued = false;
@@ -485,6 +494,7 @@ export function cmdAttackBridge(world, side, ids, bridgeId, queued = false) {
 }
 
 export function cmdHarvest(world, side, ids, x, y, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const hasPoint = Number.isFinite(x) && Number.isFinite(y);
   for (const id of ids) {
     const u = world.entities.get(id);
@@ -509,6 +519,7 @@ export function cmdHarvest(world, side, ids, x, y, queued = false) {
 }
 
 export function cmdCapture(world, side, ids, targetId, queued = false) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const target = world.entities.get(targetId);
   if (target?.kind !== 'building' || world.allied(side, target.side) || BUILDINGS[target.type]?.explosiveTrap
     || (target.side === 'neutral' && BUILDINGS[target.type]?.garrisonCap > 0)) return false;
@@ -624,6 +635,7 @@ export function cmdEvacuate(world, side, ids) {
 }
 
 export function cmdDeploy(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   let anySiege = false;
   for (const id of ids) {
     const u = world.entities.get(id);
@@ -766,6 +778,7 @@ export function cmdDeploy(world, side, ids) {
 }
 
 export function cmdStop(world, side, ids) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.side !== side || u.dead) continue;
@@ -786,6 +799,7 @@ export function cmdStop(world, side, ids) {
 
 // V163 指定海滩坐标自动抢滩卸载（到达近岸即刻自动放下全部载员）
 export function cmdUnloadAt(world, side, ids, x, y, queued = false) {
+  if (!Array.isArray(ids) || !ids.length || !Number.isFinite(x) || !Number.isFinite(y)) return false;
   const gx = clamp(x, 1, world.w - 1), gy = clamp(y, 1, world.h - 1);
   const shore = isNearLandShore(world, gx, gy, 1) ? { x: gx, y: gy } : findNearestShoreTile(world, gx, gy, 16);
   if (!shore) return false;
@@ -820,7 +834,7 @@ export function cmdClearRally(world, side, id) {
 
 export function cmdRally(world, side, id, x, y, attackMove = false, followId = null, oreRally = false) {
   const b = world.entities.get(id);
-  if (!b || b.kind !== 'building' || b.side !== side) return false;
+  if (!b || b.dead || b.kind !== 'building' || b.side !== side) return false;
   const anchor = followId != null ? world.entities.get(followId) : null;
   if (anchor && anchor.kind === 'unit' && !anchor.dead && world.allied(side, anchor.side)) {
     b.rally = { x: anchor.x, y: anchor.y, followId: anchor.id, attackMove: !!attackMove };
@@ -830,6 +844,9 @@ export function cmdRally(world, side, id, x, y, attackMove = false, followId = n
     }
     return true;
   }
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  x = clamp(x, 1, world.w - 1);
+  y = clamp(y, 1, world.h - 1);
   if (oreRally && world.tileAt(Math.floor(x), Math.floor(y)) === T.ORE) {
     b.rally = { x, y, oreRally: true };
     if (side === world.humanSide) {

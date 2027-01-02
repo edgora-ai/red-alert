@@ -189,6 +189,11 @@ export function createAnchorStudio({
     return task;
   }
 
+  function disconnectVoiceNodes(src, gain) {
+    try { src?.disconnect?.(); } catch { /* ignore */ }
+    try { gain?.disconnect?.(); } catch { /* ignore */ }
+  }
+
   function stopPlayback() {
     playbackEpoch++;
     clearGapTimer();
@@ -200,7 +205,7 @@ export function createAnchorStudio({
       currentSource = null;
       currentGain = null;
       try {
-        src.onended = null;
+        src.onended = () => disconnectVoiceNodes(src, gain);
         const ctx = getSound()?.ctx;
         if (gain && ctx) {
           const t = ctx.currentTime;
@@ -209,10 +214,15 @@ export function createAnchorStudio({
           gain.gain.setValueAtTime(cur, t);
           gain.gain.linearRampToValueAtTime(0.0001, t + 0.025);
           src.stop(t + 0.03);
+          const cleanupTimer = setTimeout(() => disconnectVoiceNodes(src, gain), 45);
+          cleanupTimer.unref?.();
         } else {
           src.stop();
+          disconnectVoiceNodes(src, gain);
         }
-      } catch { /* ignore */ }
+      } catch {
+        disconnectVoiceNodes(src, gain);
+      }
     }
     try {
       if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -406,6 +416,7 @@ export function createAnchorStudio({
           onAutoFocus?.(entry);
         }
         src.onended = () => {
+          disconnectVoiceNodes(src, gain);
           if (currentSource === src) finishClip(myEpoch, entry);
         };
         clearWsWatchdog();
@@ -413,12 +424,14 @@ export function createAnchorStudio({
           wsWatchdog = null;
           if (myEpoch === playbackEpoch && currentSource === src) {
             try { src.stop(); } catch { /* ignore */ }
+            disconnectVoiceNodes(src, gain);
             finishClip(myEpoch, entry);
           }
         }, Math.max(4000, Math.ceil(duration * 1000) + 3000));
         try {
           src.start(t0, startSec, duration);
         } catch {
+          disconnectVoiceNodes(src, gain);
           finishClip(myEpoch, entry);
         }
         return;

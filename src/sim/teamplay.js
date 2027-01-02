@@ -92,8 +92,10 @@ export function issuePing(world, side, kind = 'attack', x = 48, y = 48) {
 
 export function transferCredits(world, fromSide, toSide, amount = TRANSFER_AMOUNT) {
   if (world.winner || !world.sides[fromSide] || !world.sides[toSide]) return false;
-  if (fromSide === toSide || !world.allied(fromSide, toSide) || world.eliminated.has(toSide)) return false;
-  const amt = Math.max(100, Math.min(2000, Math.floor(amount)));
+  if (fromSide === toSide || !world.allied(fromSide, toSide) || world.eliminated.has(fromSide) || world.eliminated.has(toSide)) return false;
+  const rawAmt = Number(amount);
+  if (!Number.isFinite(rawAmt)) return false;
+  const amt = Math.max(100, Math.min(2000, Math.floor(rawAmt)));
   if ((world.credits[fromSide] || 0) < amt) {
     if (fromSide === world.humanSide) {
       world.messages.push({ side: fromSide, text: `资金不足，无法向盟友援助 $${amt}`, ttl: 80 });
@@ -107,9 +109,13 @@ export function transferCredits(world, fromSide, toSide, amount = TRANSFER_AMOUN
   if (allyBase) {
     world.fx.push({ type: 'text', text: `+$${amt} 盟友援助`, color: '#ffd866', x: allyBase.x, y: allyBase.y - 1.3, ttl: 75, max: 75 });
   }
-  if (fromSide === world.humanSide || toSide === world.humanSide) {
+  if (fromSide === world.humanSide) {
     const targetName = world.sides[toSide]?.name || '盟友';
     world.messages.push({ side: world.localSide, text: `💰 已向「${targetName}」划拨应急军费 $${amt}！`, ttl: 110 });
+    world.events.push({ type: 'ready' });
+  } else if (toSide === world.humanSide) {
+    const senderName = world.sides[fromSide]?.name || '盟友';
+    world.messages.push({ side: world.localSide, text: `💰 收到来自「${senderName}」的应急军费 $${amt}！`, ttl: 110 });
     world.events.push({ type: 'ready' });
   }
   return true;
@@ -246,6 +252,7 @@ function collectActiveDangerZones(world, side) {
 }
 
 export function scatterUnits(world, side, ids = []) {
+  if (!Array.isArray(ids) || !ids.length) return false;
   const units = [];
   for (const id of ids) {
     const u = world.entities.get(id);
@@ -309,6 +316,7 @@ export function scatterUnits(world, side, ids = []) {
 // ================== 6. 装甲倒车移动（保厚重前甲防侧背暴击） ==================
 
 export function reverseMoveUnits(world, side, ids = [], x, y, queued = false) {
+  if (!Array.isArray(ids) || !Number.isFinite(x) || !Number.isFinite(y)) return false;
   const units = [];
   for (const id of ids) {
     const u = world.entities.get(id);

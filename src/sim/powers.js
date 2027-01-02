@@ -59,6 +59,7 @@ export function canCastPower(world, side, powerId) {
 }
 
 export function castPower(world, side, powerId, x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   const check = canCastPower(world, side, powerId);
   if (!check.ok) {
     if (side === world.humanSide) {
