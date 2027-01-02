@@ -22,7 +22,7 @@ export function presetSeats(count = 2, teams = false, difficulty = 'normal', wat
   }));
 }
 
-export function resolveSeats(seats = presetSeats(), { allowMultiHuman = false } = {}) {
+export function resolveSeats(seats = presetSeats(), { allowMultiHuman = false, preserveSides = false } = {}) {
   if (!Array.isArray(seats) || seats.length < 2 || seats.length > SPAWNS.length) throw new Error('参战席位须为 2～8 个');
   const humans = seats.filter(seat => seat.role === 'human');
   if (!allowMultiHuman && humans.length > 1) throw new Error('本地对局最多支持一名真人');
@@ -41,14 +41,23 @@ export function resolveSeats(seats = presetSeats(), { allowMultiHuman = false } 
   const first = allowMultiHuman ? seats[0] : (humans[0] ?? seats[0]);
   const ordered = [first, ...seats.filter(seat => seat !== first)];
   const ids = ['player', 'enemy', 'seat3', 'seat4', 'seat5', 'seat6', 'seat7', 'seat8'];
+  const validPreserved = preserveSides
+    && seats.every(seat => typeof seat.side === 'string' && ids.slice(0, seats.length).includes(seat.side))
+    && new Set(seats.map(seat => seat.side)).size === seats.length
+    && seats.some(seat => seat.side === 'player');
   const resolved = seats.map((seat, index) => ({
     ...seat,
     personality: VALID_PERSONALITIES.has(seat.personality) ? seat.personality : 'auto',
-    slot: index + 1, side: ids[ordered.indexOf(seat)],
-    position: seat.spawn || open.shift(), placing: null,
+    slot: index + 1,
+    side: validPreserved ? seat.side : ids[ordered.indexOf(seat)],
+    position: (validPreserved && Number.isInteger(seat.position) && seat.position >= 1 && seat.position <= SPAWNS.length)
+      ? seat.position
+      : (seat.spawn || open.shift()),
+    placing: null,
   }));
+  const anchorSeat = validPreserved ? (resolved.find(s => s.side === 'player') || resolved[0]) : first;
   for (const seat of resolved) {
-    seat.teamSide = seat.team === first.team ? 'player' : resolved.find(other => other.team === seat.team).side;
+    seat.teamSide = seat.team === anchorSeat.team ? 'player' : resolved.find(other => other.team === seat.team).side;
   }
   return resolved;
 }

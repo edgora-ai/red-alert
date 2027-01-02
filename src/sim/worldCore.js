@@ -49,7 +49,7 @@ import { createSimQueries } from "./simQueries.js";
 
 export class World {
   constructor(seed = 12345, seats, opts = {}) {
-    const { allowMultiHuman = false, localSide = null, spectate = false } = opts;
+    const { allowMultiHuman = false, localSide = null, spectate = false, preserveSides = false } = opts;
     this.nextId = 1; // 索敌初始相位依赖 ID，同种子重开不能受上一局影响。
     this.w = MAP_W; this.h = MAP_H;
     this.tiles = new Uint8Array(MAP_W * MAP_H);
@@ -61,7 +61,7 @@ export class World {
     this.fx = [];       // 渲染特效（渲染层消费后自行衰减）
     this.events = [];   // 音效事件（main 每帧清空）
     this.messages = []; // 文字提示（UI 消费）
-    this.seats = resolveSeats(seats, { allowMultiHuman });
+    this.seats = resolveSeats(seats, { allowMultiHuman, preserveSides });
     this.sideIds = this.seats.map(seat => seat.side);
     this.sides = Object.fromEntries(this.seats.map(seat => [seat.side, seat]));
     this.teams = [...new Set(this.seats.map(seat => seat.teamSide))];
@@ -376,7 +376,7 @@ export class World {
         }
       }
     }
-    this.alerts.push({ x: target.x, y: target.y, ttl: 75, max: 75, side: target.side });
+    this.alerts.push({ x: target.x, y: target.y, ttl: 75, max: 75, side: target.side, kind: 'damage' });
     // V94: 隐身单位（狙击手/幻影坦克）偷袭留痕，供 AI 触发卫星扫描反隐与快反侦察清剿（纯确定性，无作弊视野）
     if (src && src.kind === 'unit' && UNITS[src.type]?.stealth) {
       this.lastStealthAlert ??= {};

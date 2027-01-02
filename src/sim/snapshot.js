@@ -187,11 +187,14 @@ export function serializeMatch(match, camera = null, uiState = null) {
     mapType: w.mapType,
     modeKey,
     missionId,
-    seats: clonePlain(w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, personality, name }) => ({
-      slot, role, difficulty, faction, team, color, spawn,
+    seats: clonePlain(w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, side, position, personality, name }) => ({
+      slot, role, difficulty, faction, team, color, spawn, side, position,
       ...(personality ? { personality } : {}),
       ...(name ? { name } : {}),
     }))),
+    humanSide: w.humanSide ?? null,
+    spectating: !!w.spectating,
+    multiHuman: !!w.multiHuman,
     timeLimit: w.timeLimit || 0,
     graceMul: w.graceMul ?? 1,
     tickCount: w.tickCount,
@@ -305,6 +308,7 @@ export function deserializeMatch(snap) {
   if (!snap || snap.v !== SNAPSHOT_VERSION || !Array.isArray(snap.entities)) return null;
   const resolvedModeKey = normalizeModeKey(snap.modeKey || 'classic');
   const mode = GAME_MODES[resolvedModeKey] || GAME_MODES.classic;
+  const preserveSides = Array.isArray(snap.seats) && snap.seats.length > 0 && snap.seats.every(s => typeof s?.side === 'string');
   const match = createMatch({
     seed: snap.seed ?? 2333,
     map: snap.mapType || 'standard',
@@ -314,6 +318,10 @@ export function deserializeMatch(snap) {
     limit: 0,
     mission: snap.missionId || null,
     campaignProfile: snap.campaignProfile ? clonePlain(snap.campaignProfile) : null,
+    allowMultiHuman: !!snap.multiHuman,
+    localSide: snap.humanSide ?? null,
+    spectate: !!snap.spectating,
+    preserveSides,
   });
   const w = match.world;
   w.timeLimit = snap.timeLimit || 0;

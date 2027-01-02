@@ -82,13 +82,14 @@ function observeStarRiftWorld(world, side = 'player', opts = {}) {
       novaCharge: Math.round(r.charge?.[side] || 0),
       novaReady: (r.charge?.[side] || 0) >= RIFT.nova.maxCharge,
       modules: [...(r.modules?.[side] || [])],
-      pendingModules: r.pendingModule?.[side] ? [...r.pendingModule[side]] : null,
+      pendingModules: Array.isArray(r.pendingModule?.[side]?.choices) ? [...r.pendingModule[side].choices] : null,
     } : null,
   };
 }
 
 function executeStarRiftActions(world, side, actions = []) {
   const results = [];
+  const appliedCommands = [];
   let appliedCount = 0;
   for (const raw of (Array.isArray(actions) ? actions.slice(0, 24) : [])) {
     if (!raw || typeof raw !== 'object') {
@@ -122,24 +123,28 @@ function executeStarRiftActions(world, side, actions = []) {
         cmd = { type: mapped };
       }
       const ok = world.issueCommand(side, cmd) !== false;
-      if (ok) appliedCount++;
+      if (ok) {
+        appliedCount++;
+        appliedCommands.push(cmd);
+      }
       results.push({ ok, type: mapped, cmd });
       continue;
     }
     const sub = executeAgentActions(world, side, [raw]);
     appliedCount += sub.appliedCount || 0;
+    if (Array.isArray(sub.appliedCommands)) appliedCommands.push(...sub.appliedCommands);
     results.push(...(sub.results || []));
   }
-  return { results, appliedCount };
+  return { results, appliedCount, appliedCommands };
 }
 
 function createStarRiftDemoBotPlan(world, side) {
   const r = world.rift;
   if (!r) return { thought: 'Awaiting Star Core telemetry', actions: [] };
   const actions = [];
-  const pending = r.pendingModule?.[side];
-  if (Array.isArray(pending) && pending.length) {
-    actions.push({ type: 'pickModule', id: pending[0] });
+  const choices = r.pendingModule?.[side]?.choices;
+  if (Array.isArray(choices) && choices.length) {
+    actions.push({ type: 'pickModule', id: choices[0] });
   }
   const site = r.sites?.[r.index];
   const hero = r.pilots?.[side]?.unit;

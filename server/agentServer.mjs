@@ -372,7 +372,7 @@ export function createAgentArenaServer({
           if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor trigger' });
           if (!checkRateLimit(req, 20, 10000, 'anchor_trigger')) return replyJson(req, res, 429, { ok: false, error: 'Anchor trigger rate limit exceeded' });
           const body = await readJsonBody(req);
-          const room = body.matchId ? manager.getMatchRoom(body.matchId) : manager.getActiveLiveRoom();
+          const room = body.matchId ? manager.getMatchRoom(body.matchId) : manager.getActiveLiveRoom({ broadcastOnly: true });
           if (!room) return replyJson(req, res, 404, { ok: false, error: 'No active match for anchor trigger' });
           const out = await anchorAgent.castBeatForRoom(room, {
             wakeReason: body.wakeReason || 'STORYLINE_BEAT',
@@ -538,10 +538,12 @@ export function createAgentArenaServer({
             const room = manager.getMatchRoom(matchId);
             if (!room) return replyJson(req, res, 404, { error: `Match "${matchId}" not found` });
             const side = body.side || url.searchParams.get('side') || 'player';
+            const seatTok = body.token || extractAuthToken(req, url) || null;
             const seatForWait = room.seatBySide.get(side);
-            const hasSeatToken = !!(seatForWait?.token && body.token && body.token === seatForWait.token);
-            if ((room.stepMode || room.status === ROOM_STATUS.WAITING) && !isPlayWriteAuthorized(req) && !hasSeatToken) {
-              return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match step/start' });
+            const hasSeatToken = !!(seatForWait?.token && seatTok && seatTok === seatForWait.token);
+            const canPlayWrite = isPlayWriteAuthorized(req);
+            if (!canPlayWrite && !hasSeatToken) {
+              return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match wait' });
             }
             if (room.stepMode) {
               const ticks = Math.max(1, Math.min(600, Math.floor(Number(body.ticks) || 60)));
@@ -563,7 +565,8 @@ export function createAgentArenaServer({
               if (aborted) return;
               if (room.status === ROOM_STATUS.DELETED) return replyJson(req, res, 410, { error: `Match "${matchId}" deleted` });
             }
-            return replyJson(req, res, 200, manager.observe(matchId, { side }));
+            const isSeatTok = !!(seatTok && room.seatMeta.some(s => s.token && s.token === seatTok));
+            return replyJson(req, res, 200, manager.observe(matchId, { side, token: seatTok, isAdmin: !isSeatTok && canPlayWrite }));
           }
 
           if (sub === 'audience' && req.method === 'GET') {
@@ -683,7 +686,7 @@ export function createAgentArenaServer({
         socket.destroy();
         return;
       }
-      const wsCanWrite = isRequestWriteAuthorized(req, { bridgeToken, admin: false, urlObj: url });
+      const wsCanWrite = isRequestWriteAuthorized(req, { bridgeToken, admin: false, urlObj: url, requireToken });
       writeWebSocketHandshake(socket, key);
 
       const client = { ws: null, matchId: null, side: null, claimedHumanSide: null, canWrite: wsCanWrite, msgCount: 0, msgWindowAt: Date.now() };
@@ -758,7 +761,7 @@ export function createAgentArenaServer({
           if (msg.type === 'arena_control' && client.matchId) {
             if (!allowWsWrite()) return;
             try {
-              manager.controlMatch(client.matchId, msg);
+              manager.controlMatch(client.matchId, { ...msg, isAdmin: !msg.token && client.canWrite });
             } catch (err) {
               client.ws.sendJson({ type: 'arena_error', message: err.message });
             }

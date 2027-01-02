@@ -14,8 +14,8 @@ export function matchMinutes(seats, limit) {
   return Number(limit);
 }
 
-export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, spectate = false, dailyChallenge = null, talents = null, talentMeta = null, campaignProfile = null, doctrine = null, mutators = [] } = {}) {
-  const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide, spectate });
+export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, spectate = false, preserveSides = false, dailyChallenge = null, talents = null, talentMeta = null, campaignProfile = null, doctrine = null, mutators = [] } = {}) {
+  const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide, spectate, preserveSides });
   world.modeKey = Object.entries(GAME_MODES).find(([, v]) => v === mode)?.[0] || mode?.id || 'classic';
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
