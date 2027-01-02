@@ -1,0 +1,30 @@
+name: CI Quality & Architecture Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Architecture Guardrails (ARCH-1..14) & Kernel Acceptance Tests
+        run: npm run test:arch
+
+      - name: Full Unit & Integration Test Suite
+        run: npm test
+
+      - name: Production Static Bundle & Commercial Quality Gate
+        run: |
+          npm run build
+          node .agents/skills/ai-game-forge/scripts/audit_game_quality.mjs --strict

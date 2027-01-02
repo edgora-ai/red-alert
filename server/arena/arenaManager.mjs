@@ -35,73 +35,30 @@ import {
   executeAgentActions,
   formatActionBrief,
 } from '../../src/sim/agentProtocol.js';
+import { GAME_REGISTRY } from '../../games/registry.js';
+import {
+  makeCode,
+  makeToken,
+  buildWatchUrls,
+  isSeatThinking,
+  resolveArenaCartridge,
+  isCustomCartridgeRoom,
+  createCustomCartridgeRoom,
+  advanceCustomCartridgeRoom,
+  serializeCustomCartridgeSummary,
+} from './arenaGameHost.mjs';
 
 const PAINT_KEYS = Object.keys(PAINTS);
 
-function makeCode(existing) {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  for (let i = 0; i < 64; i++) {
-    let code = '';
-    for (let k = 0; k < 4; k++) code += chars[crypto.randomInt(chars.length)];
-    if (!existing.has(code)) return code;
-  }
-  return String(Date.now()).slice(-4);
-}
-
-function makeToken() {
-  return crypto.randomBytes(10).toString('hex');
-}
-
 export function buildArenaPresetSeats(preset = 'agent_vs_agent', difficulty = 'normal') {
-  const diff = ['easy', 'normal', 'hard'].includes(difficulty) ? difficulty : 'normal';
-  if (preset === 'human_vs_agent') {
-    return [
-      { controller: 'human', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Human Commander' },
-      { controller: 'agent', role: 'human', faction: 'enemy', team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Waiting for Agent…' },
-    ];
-  }
-  if (preset === 'agent_vs_ai') {
-    return [
-      { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Waiting for Agent…' },
-      { controller: 'ai', role: 'ai', faction: 'enemy', team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: `Built-in AI (${diff})` },
-    ];
-  }
-  if (preset === 'coop_2v2') {
-    return [
-      { controller: 'human', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Human Commander' },
-      { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[5], difficulty: diff, spawn: 0, agentName: 'Ally Agent…' },
-      { controller: 'ai', role: 'ai', faction: 'enemy', team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: `Red AI #1 (${diff})` },
-      { controller: 'ai', role: 'ai', faction: 'enemy', team: 2, color: PAINT_KEYS[7], difficulty: diff, spawn: 0, agentName: `Red AI #2 (${diff})` },
-    ];
-  }
-  if (preset === 'ffa_4p') {
-    return [
-      { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Blue Agent…' },
-      { controller: 'agent', role: 'human', faction: 'enemy',  team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
-      { controller: 'agent', role: 'human', faction: 'player', team: 3, color: PAINT_KEYS[2], difficulty: diff, spawn: 0, agentName: 'Gold Agent…' },
-      { controller: 'agent', role: 'human', faction: 'enemy',  team: 4, color: PAINT_KEYS[3], difficulty: diff, spawn: 0, agentName: 'Jade Agent…' },
-    ];
-  }
-  if (preset === 'human_ffa_4p') {
-    return [
-      { controller: 'human', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Human Commander' },
-      { controller: 'agent', role: 'human', faction: 'enemy',  team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
-      { controller: 'agent', role: 'human', faction: 'player', team: 3, color: PAINT_KEYS[2], difficulty: diff, spawn: 0, agentName: 'Gold Agent…' },
-      { controller: 'agent', role: 'human', faction: 'enemy',  team: 4, color: PAINT_KEYS[3], difficulty: diff, spawn: 0, agentName: 'Jade Agent…' },
-    ];
-  }
-  // Default: 'agent_vs_agent'
-  return [
-    { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Blue Agent…' },
-    { controller: 'agent', role: 'human', faction: 'enemy', team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
-  ];
+  return GAME_REGISTRY.get('red-alert').arenaAdapter.buildPresetSeats(preset, difficulty);
 }
 
 import { decideDemoBotActions } from './arenaDemoBot.mjs';
 import { MCP_PROTOCOL_VERSION, MCP_TOOLS, callMcpTool, handleMcpJsonRpc } from './arenaMcp.mjs';
 import { ROOM_STATUS } from '../shared/states.mjs';
 
-export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null, leaderboardStore = null, onPersistLeaderboard = null, onFlushLeaderboard = null, maxActiveMatches = 12 } = {}) {
+export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null, leaderboardStore = null, onPersistLeaderboard = null, onFlushLeaderboard = null, maxActiveMatches = 12, cartridgeRegistry = GAME_REGISTRY } = {}) {
   const matches = new Map();
   const activeMatchCap = Math.max(1, Math.min(128, Math.floor(Number(maxActiveMatches) || 12)));
   const activeViewerStore = viewerStore || createViewerMemoryStore();
@@ -111,21 +68,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return baseUrlProvider ? baseUrlProvider() : 'http://127.0.0.1:8090';
   }
 
-  function buildWatchUrls(match) {
-    const base = getBaseUrl().replace(/\/$/, '');
-    const humanSeat = match.seatMeta.find(s => s.controller === 'human');
-    return {
-      spectateUrl: `${base}/?arena=${match.id}&seat=spectator`,
-      playUrl: humanSeat ? `${base}/?arena=${match.id}&seat=${humanSeat.side}` : null,
-      apiUrl: `${base}/api/arena/matches/${match.id}`,
-      mcpUrl: `${base}/mcp`,
-    };
-  }
+  const watchUrlsFor = match => buildWatchUrls(match, getBaseUrl());
 
   function serializeMatchSummary(match) {
+    if (isCustomCartridgeRoom(match)) return serializeCustomCartridgeSummary(match, watchUrlsFor(match));
     const w = match.match.world;
     return {
       id: match.id,
+      gameId: match.gameId || 'red-alert',
       title: match.title,
       preset: match.preset,
       status: match.status,
@@ -162,7 +112,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
         buildings: w.buildingsOf(s.side).length,
         kills: w.stats[s.side]?.kills || 0,
       })),
-      urls: buildWatchUrls(match),
+      urls: watchUrlsFor(match),
       recentThoughts: match.thoughts.slice(-12),
     };
   }
@@ -270,14 +220,6 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     };
   }
 
-  function isSeatThinking(room, s, nowMs) {
-    if (room.status !== ROOM_STATUS.RUNNING || room.paused || room.match.world.winner) return false;
-    if (s.controller !== 'agent' || !s.joined || s.demoBot) return false;
-    if (room.match.world.eliminated?.has(s.side)) return false;
-    const idleMs = nowMs - (s.lastActWallMs || room.startedAtMs || nowMs);
-    return idleMs > 3500 && idleMs < 25000;
-  }
-
   function emitBundle(room, force = false) {
     const w = room.match.world;
     const tick = w.tickCount;
@@ -292,14 +234,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       toTick: tick,
       cmds: room.pendingBundleCmds.splice(0),
       thoughts: room.pendingBundleThoughts.splice(0),
-      hash: computeWorldHash(w),
+      hash: isCustomCartridgeRoom(room) ? room.adapter.computeHash(w) : computeWorldHash(w),
       status: room.status,
       paused: room.paused,
       speed: room.speed,
       effectiveSpeed: room.effectiveSpeed ?? room.speed,
       winner: w.winner || null,
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
-      audience: serializeAudienceState(room, activeViewerStore, activeLeaderboardStore),
+      audience: isCustomCartridgeRoom(room) ? null : serializeAudienceState(room, activeViewerStore, activeLeaderboardStore),
       seats: room.seatMeta.map(s => ({
         side: s.side,
         agentName: s.agentName,
@@ -356,6 +298,13 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function advanceTicks(room, count = 1) {
+    if (isCustomCartridgeRoom(room)) {
+      const tick = advanceCustomCartridgeRoom(room, count, (seat, plan) => {
+        submitActions(room.id, { side: seat.side, token: seat.token, thought: plan.thought || '', actions: plan.actions, deferBroadcast: true });
+      });
+      if (room.match.world.winner) room.status = ROOM_STATUS.ENDED;
+      return tick;
+    }
     const w = room.match.world;
     const steps = Math.max(0, Math.min(600, Math.floor(count)));
     const audCtx = makeAudienceCtx();
@@ -459,6 +408,19 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     if (activeCount >= activeMatchCap) {
       throw Object.assign(new Error(`Active match limit reached (${activeMatchCap})`), { statusCode: 429 });
     }
+    const reqGameId = String(opts.gameId || 'red-alert').trim().toLowerCase() || 'red-alert';
+    if (reqGameId !== 'red-alert') {
+      const { cartridge, adapter } = resolveArenaCartridge(cartridgeRegistry, reqGameId);
+      const id = makeCode(matches);
+      const room = createCustomCartridgeRoom({ cartridge, adapter, opts, id });
+      matches.set(id, room);
+      if (opts.demoBots) {
+        for (const s of room.seatMeta) if (s.controller === 'agent') attachDemoBot(id, s.side, `Demo-${s.side}`);
+      }
+      if (opts.autoStart) startMatchRoom(id);
+      onMatchUpdate?.(room);
+      return room;
+    }
     const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'].includes(opts.preset)
       ? opts.preset
       : 'agent_vs_agent';
@@ -549,6 +511,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
     const room = {
       id,
+      gameId: 'red-alert',
       title: String(opts.title || `${preset.replace(/_/g, ' ').toUpperCase()} · ${map}`).slice(0, 60),
       preset,
       status: ROOM_STATUS.WAITING,
@@ -672,7 +635,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       token: seat.token,
       agentName: seat.agentName,
       status: room.status,
-      urls: buildWatchUrls(room),
+      urls: watchUrlsFor(room),
     };
   }
 
@@ -724,9 +687,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
     const allowFull = !!fullVision && (isAdmin || room.status === ROOM_STATUS.ENDED);
     if (obsSeat && obsSeat.controller === 'agent' && !obsSeat.demoBot && !obsSeat.lastActWallMs) obsSeat.lastActWallMs = Date.now();
-    const obs = observeWorldForSide(w, targetSide, { fullVision: allowFull });
+    const obs = isCustomCartridgeRoom(room)
+      ? room.adapter.observe(w, targetSide, { fullVision: allowFull })
+      : observeWorldForSide(w, targetSide, { fullVision: allowFull });
     return {
-      matchId: room.id, status: room.status, paused: room.paused,
+      matchId: room.id, gameId: room.gameId || 'red-alert', status: room.status, paused: room.paused,
       speed: room.speed, effectiveSpeed: room.effectiveSpeed ?? room.speed, stepMode: room.stepMode,
       ...obs,
     };
@@ -762,9 +727,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       startMatchRoom(room.id);
     }
 
-    const exec = executeAgentActions(w, side, actions);
+    const exec = isCustomCartridgeRoom(room)
+      ? room.adapter.executeActions(w, side, actions)
+      : executeAgentActions(w, side, actions);
     const tick = w.tickCount;
-    for (const cmd of exec.appliedCommands) {
+    const appliedCmds = exec.appliedCommands || (exec.results || []).filter(r => r.ok && r.cmd).map(r => r.cmd);
+    for (const cmd of appliedCmds) {
       const entry = { seq: ++room.cmdSeq, tick, side, cmd };
       room.commandLog.push(entry);
       room.pendingBundleCmds.push(entry);
@@ -774,7 +742,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     seat.actionCount += exec.appliedCount;
 
     if (thought || thoughtZh || exec.summary) {
-      const zhSummary = exec.appliedCommands.map(c => formatActionBrief(c, 'zh')).join('；');
+      const briefFn = isCustomCartridgeRoom(room) ? room.adapter.formatActionBrief : formatActionBrief;
+      const zhSummary = appliedCmds.map(c => briefFn(c, 'zh')).join('；');
       const isIdle = /^Holding formation/i.test(thought || '');
       if (!isIdle && (thought || thoughtZh)) {
         room._latestIntents ??= new Map();
@@ -919,10 +888,15 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       if (targetSeat?.joined && targetSeat.token && !targetSeat.demoBot && ((token && token !== targetSeat.token) || (!isAdmin && token !== targetSeat.token))) {
         throw Object.assign(new Error('Unauthorized resign: seat token required'), { statusCode: 401 });
       }
-      submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
-      recordThought(room, side, '🏳 Resigned from match');
-      advanceTicks(room, 1);
-      recordSeriesWinIfEnded(room);
+      if (isCustomCartridgeRoom(room)) {
+        room.adapter.executeActions(w, side, [{ type: 'resign' }]);
+        if (w.winner) room.status = ROOM_STATUS.ENDED;
+      } else {
+        submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
+        recordThought(room, side, '🏳 Resigned from match');
+        advanceTicks(room, 1);
+        recordSeriesWinIfEnded(room);
+      }
       emitBundle(room, true);
       onMatchUpdate?.(room);
       return serializeMatchSummary(room);
@@ -1090,7 +1064,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     leaderboardStore: activeLeaderboardStore,
     viewerStore: activeViewerStore,
     destroyAll,
-    getCatalog: getAgentCatalog,
+    listGames: () => cartridgeRegistry.list(),
+    getCatalog: (gameId = 'red-alert') => {
+      if (!gameId || gameId === 'red-alert') return getAgentCatalog();
+      return resolveArenaCartridge(cartridgeRegistry, gameId).adapter.getCatalog();
+    },
   };
 }
 

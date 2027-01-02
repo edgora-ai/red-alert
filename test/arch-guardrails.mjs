@@ -209,6 +209,7 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/app/arenaController.js': 980,
     'src/app/arenaBroadcastCam.js': 260,
     'src/app/arenaHudRenderer.js': 520,
+    'src/app/mobileShell.js': 1730,
     'src/sim/agentProtocol.js': 1400,
     'src/render/equipmentModels.js': 1850,
     'src/render/scenicWorld.js': 1350,
@@ -1552,5 +1553,75 @@ test('ARCH-13: Authoritative Backend server/ Domain DAG, Acyclicity, 1,100-LOC C
   for (const launcher of ['scripts/agent-server.mjs', 'scripts/lan-server.mjs', 'scripts/mcp-server.mjs']) {
     const lines = fs.readFileSync(launcher, 'utf8').split('\n').length;
     assert.ok(lines <= 40, `CLI launcher ${launcher} must stay thin (<=40 LOC), got ${lines}`);
+  }
+});
+
+test('ARCH-14: Multi-Game Platform Reuse & Strict Game-Cartridge Isolation Law (packages/ vs games/)', async () => {
+  const pkgFiles = walkJs('packages', { recursive: true });
+  assert.ok(pkgFiles.length >= 6, `expected >=6 platform modules in packages/, found ${pkgFiles.length}`);
+
+  // 1) Platform layer (packages/) MUST NEVER import games/, apps/, server/, examples/, or game-specific src/* layers
+  const forbidInPlatform = [
+    /(?:^|\/)games\//,
+    /(?:^|\/)apps\//,
+    /(?:^|\/)server\//,
+    /(?:^|\/)examples\//,
+    /\/src\/(?:sim|data|render|ui|input|audio|i18n|app|meta)\//,
+    /\/src\/(?:config|main)\.js$/,
+  ];
+  for (const full of pkgFiles) {
+    const src = fs.readFileSync(full, 'utf8');
+    const isRender3d = full.endsWith(`${path.sep}render3d.js`);
+    for (const imp of extractImports(src)) {
+      for (const re of forbidInPlatform) {
+        assert.equal(re.test(imp), false, `${full} violates one-way platform law: imports "${imp}"`);
+      }
+      if (!isRender3d) {
+        assert.equal(/vendor\/three|\/render3d\//.test(imp), false, `${full} must stay Three.js-free (use packages/platform-core/render3d.js)`);
+      }
+    }
+    for (const id of FORBIDDEN_GAME_LITERALS) {
+      const litRe = new RegExp(`['"\`]${id}['"\`]`, 'i');
+      assert.equal(litRe.test(src), false, `${full} leaks forbidden Red Alert literal "${id}" into platform layer`);
+    }
+  }
+
+  // 2) Strict cross-game isolation: games/<A>/** MUST NEVER import games/<B>/**
+  const gameDirs = fs.readdirSync('games', { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+  assert.ok(gameDirs.includes('red-alert') && gameDirs.includes('dune-rts'), 'Expected red-alert and dune-rts cartridges under games/');
+  for (const gameId of gameDirs) {
+    const files = walkJs(path.join('games', gameId), { recursive: true });
+    assert.ok(files.length >= 1, `games/${gameId} must contain at least cartridge.js`);
+    for (const full of files) {
+      const src = fs.readFileSync(full, 'utf8');
+      for (const imp of extractImports(src)) {
+        for (const other of gameDirs) {
+          if (other === gameId) continue;
+          assert.equal(
+            new RegExp(`(?:^|/)games/${other}(?:/|$)`).test(imp),
+            false,
+            `${full} violates cross-game isolation: games/${gameId} must never import games/${other} ("${imp}")`,
+          );
+        }
+        // Non-red-alert games must NEVER import Red Alert L3/L4 modules!
+        if (gameId !== 'red-alert') {
+          assert.equal(
+            /\/src\/(?:sim|data|render|ui|input|audio|i18n|app|meta)\/|\/src\/(?:config|main)\.js$/.test(imp),
+            false,
+            `${full} violates game isolation: non-Red-Alert cartridge imports Red Alert module "${imp}"`,
+          );
+        }
+      }
+    }
+  }
+
+  // 3) Central registry validates all cartridges & anti-cheat command allowlists
+  const { GAME_REGISTRY } = await import('../games/registry.js');
+  const { validateGameCartridge } = await import('../packages/platform-core/cartridgeContract.js');
+  const listed = GAME_REGISTRY.list();
+  assert.ok(listed.length >= 2, 'Expected >=2 registered games in GAME_REGISTRY');
+  for (const item of listed) {
+    const cart = GAME_REGISTRY.get(item.id);
+    assert.ok(validateGameCartridge(cart), `Cartridge "${item.id}" failed contract validation`);
   }
 });

@@ -68,9 +68,14 @@ log:
     why: 闭环多角色深审安全与测试工程发现，防止远端未授权写/跨站攻击/房间耗尽与测试漏跑，同时提前追踪接近行数红线的热文件
     affected: []
 
+  - date: "2027-01-02"
+    change: Phase 1 平台层与多游戏卡带拆分（新增 packages/platform-core、packages/platform-ui、games/red-alert、games/dune-rts、games/registry.js 与 server/arena/arenaGameHost.mjs，落地 ARCH-14 跨游戏禁引与平台单向依赖护栏）
+    why: 控制引擎/移动 UI/AI 竞技场平台跨游戏复用边界，严格隔离不同游戏卡带，为 Phase 2/3 分渠道打包与多系统内核升级奠定基础
+    affected: []
+
 check:
   view: compact
-  ignore: [examples/, scripts/, test/, android/, release/, server.py, sw.js]
+  ignore: [examples/, scripts/, test/, android/, release/, packages/, games/, server.py, sw.js]
   commands:
     - {name: 架构护栏 ARCH-1..13, run: node --test test/arch-guardrails.mjs}
     - {name: 内核可执行验收用例, run: npm run test:acceptance}

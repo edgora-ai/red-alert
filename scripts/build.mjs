@@ -8,7 +8,7 @@ const DIST = join(ROOT, 'dist');
 const CORE_BUDGET_BYTES = 8 * 1024 * 1024; // 路线 B 硬预算：Web 核心包 ≤ 8 MB
 
 const RUNTIME_FILES = ['index.html', 'manifest.webmanifest', 'sw.js'];
-const RUNTIME_DIRS = ['css', 'src', 'vendor', 'assets'];
+const RUNTIME_DIRS = ['css', 'src', 'vendor', 'assets', 'packages'];
 
 function walkFiles(dir) {
   const out = [];
