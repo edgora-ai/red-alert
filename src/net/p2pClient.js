@@ -9,6 +9,31 @@ const STUN_CONFIG = {
   ],
 };
 
+/**
+ * Parse a comma-separated STUN/TURN server list into RTCPeerConnection `iceServers`.
+ * Supports `stun:host:port`, `turn:host:port`, and `turn:user:pass@host:port` / `turns:user:pass@host:port`.
+ */
+export function parseIceServersConfig(raw) {
+  if (Array.isArray(raw)) {
+    return raw.filter(s => s && (typeof s.urls === 'string' || Array.isArray(s.urls)));
+  }
+  const str = String(raw || '').trim();
+  if (!str) return [];
+  const out = [];
+  for (const token of str.split(',').map(s => s.trim()).filter(Boolean)) {
+    const m = token.match(/^(stuns?|turns?):(?:([^:@]+):([^@]+)@)?(.+)$/i);
+    if (!m) continue;
+    const [, scheme, username, credential, rest] = m;
+    const entry = { urls: `${scheme.toLowerCase()}:${rest}` };
+    if (username !== undefined && credential !== undefined) {
+      entry.username = decodeURIComponent(username);
+      entry.credential = decodeURIComponent(credential);
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
 const VALID_PREFIX_RE = /^[A-Z0-9]{2,8}$/;
 const DEFAULT_OFFER_PREFIX = 'FWP1';
 const DEFAULT_ANSWER_PREFIX = 'FWA1';
@@ -242,7 +267,8 @@ export class P2pClient {
     this.handlers = handlers;
     this.createPeerConnection = createPeerConnection
       || (cfg => (typeof RTCPeerConnection !== 'undefined' ? new RTCPeerConnection(cfg) : null));
-    this.iceConfig = Array.isArray(iceServers) && iceServers.length ? { iceServers } : STUN_CONFIG;
+    const parsedIce = iceServers ? parseIceServersConfig(iceServers) : [];
+    this.iceConfig = parsedIce.length ? { iceServers: parsedIce } : STUN_CONFIG;
     this.nativeHost = nativeHost;
     this.nativeScheme = nativeScheme;
     this.commandFilter = typeof commandFilter === 'function' ? commandFilter : null;
@@ -406,6 +432,7 @@ export class P2pClient {
         }
         if (this.dc?.readyState === 'open') this.sendRaw({ type: 'ping', t: Date.now() });
       }, 2200);
+      this.pingTimer?.unref?.();
       this.handlers.onConnected?.(this);
     };
     dc.onmessage = ev => {
@@ -425,6 +452,7 @@ export class P2pClient {
   }
 
   handleMessage(msg) {
+    this.lastPongAt = Date.now();
     if (msg.type === 'ping') {
       this.sendRaw({ type: 'pong', t: msg.t });
       return;
@@ -479,6 +507,7 @@ export class P2pClient {
     const peerSide = this.role === 'host' ? gSide : hSide;
     this.syncOk = true;
     this.inMatch = true;
+    this.lastPongAt = Date.now();
     this.combiner = createP2pTurnCombiner({
       localSide,
       peerSide,

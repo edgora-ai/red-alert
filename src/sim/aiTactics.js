@@ -72,7 +72,8 @@ export function tryDetonateFuelTrap(ai) {
   const traps = [...w.entities.values()].filter(b =>
     b.kind === 'building' && !b.dead && BUILDINGS[b.type]?.explosiveTrap && !(b._chainFuse > 0));
   if (!traps.length) return;
-  const foes = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
+  const fairFog = (ai.diff.incomeMul ?? 1) <= 1.05;
+  const foes = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly && (!fairFog || isEntitySeenBySide(w, s, u)));
   const friends = w.unitsOf(s);
   if (foes.length < 2 || !friends.length) return;
   for (const trap of traps) {
@@ -383,8 +384,10 @@ export function interceptSaboteursAndSaveTransports(ai) {
     const HIGH_VALUE = new Set(['yard', 'refinery', 'npower', 'power', 'radar', 'factory', 'barracks', 'derrick', 'uplink', 'hospital']);
     const myBlds = w.buildingsOf(s).filter(b => !b.dead && HIGH_VALUE.has(b.type));
     if (myBlds.length) {
+      const fairFog = (ai.diff.incomeMul ?? 1) <= 1.05;
       const saboteurs = w.opponents(s, 'unit').filter(u =>
         !u.dead && isEngineer(u)
+        && (!fairFog || isEntitySeenBySide(w, s, u))
         && myBlds.some(b => Math.hypot(u.x - b.x, u.y - b.y) <= 11));
       if (saboteurs.length) {
         const eng = saboteurs[0];
@@ -450,9 +453,11 @@ export function manageUrbanGarrison(ai) {
     }
   }
 
-  // 1) 反制清楼：发现敌方驻军堡垒 → 优先派喷火兵或狙击手集火清楼
+  // 1) 反制清楼：发现视野内敌方驻军堡垒 → 优先派喷火兵或狙击手集火清楼
+  const fairFog = (ai.diff.incomeMul ?? 1) <= 1.05;
   const foeBunkers = [...w.entities.values()].filter(b =>
-    isGarrisonBunker(b) && !b.dead && w.hostile(s, b.side) && b.garrison?.length > 0);
+    isGarrisonBunker(b) && !b.dead && w.hostile(s, b.side) && b.garrison?.length > 0
+    && (!fairFog || isEntitySeenBySide(w, s, b)));
   if (foeBunkers.length) {
     const clearers = myUnits.filter(u =>
       isGarrisonClearer(u) && u.order?.type !== 'attack');

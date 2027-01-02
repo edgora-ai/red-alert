@@ -19,8 +19,9 @@ const execFileAsync = promisify(execFile);
 const MAX_CLIPS = 72;
 const MAX_TEXT_LEN = 64;
 const MAX_CONCURRENT = 2;
-const SYNTH_TIMEOUT_MS = 7500;
-const COSYVOICE_TIMEOUT_MS = 4200;
+const SYNTH_TIMEOUT_MS = 6500;
+const COSYVOICE_TIMEOUT_MS = 3800;
+export const TOTAL_SYNTH_BUDGET_MS = 9500;
 const DEFAULT_COSYVOICE_URL = '';
 const SAFE_TTS_AUDIO_MIME_RE = /^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|flac|aiff)$/i;
 
@@ -251,12 +252,12 @@ function resolveDirectEdgeBin() {
   return null;
 }
 
-async function synthViaCosyVoice(text, { speaker, mood, lang, instruct }, baseUrl) {
+async function synthViaCosyVoice(text, { speaker, mood, lang, instruct }, baseUrl, timeoutMs = COSYVOICE_TIMEOUT_MS) {
   const res = await directHttpRequest(`${baseUrl.replace(/\/$/, '')}/tts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, speaker, mood, lang, ...(instruct ? { instruct } : {}) }),
-    timeoutMs: COSYVOICE_TIMEOUT_MS,
+    timeoutMs: Math.max(400, Math.min(COSYVOICE_TIMEOUT_MS, timeoutMs)),
     maxBytes: 2 * 1024 * 1024,
   });
   if (!res.ok) return null;
@@ -270,7 +271,7 @@ async function synthViaCosyVoice(text, { speaker, mood, lang, instruct }, baseUr
   return { buffer: buf, contentType, engine: 'cosyvoice3', durationSec };
 }
 
-async function synthViaEdgeTts(text, { voice, rate, volume }, runner) {
+async function synthViaEdgeTts(text, { voice, rate, volume }, runner, timeoutMs = SYNTH_TIMEOUT_MS) {
   const cleanText = stripCosyVoiceTags(text);
   if (!cleanText) return null;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-tts-'));
@@ -285,7 +286,7 @@ async function synthViaEdgeTts(text, { voice, rate, volume }, runner) {
       '--text', cleanText,
       '--write-media', rawPath,
     ];
-    await execFileAsync(runner.cmd, args, { timeout: SYNTH_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 });
+    await execFileAsync(runner.cmd, args, { timeout: Math.max(500, Math.min(SYNTH_TIMEOUT_MS, timeoutMs)), maxBuffer: 2 * 1024 * 1024 });
     const buf = fs.readFileSync(rawPath);
     if (!buf || buf.length < 256) return null;
     const estDurationSec = Math.max(1.1, Math.min(8.5, Math.round((buf.length / 6000) * 10) / 10));
@@ -295,16 +296,17 @@ async function synthViaEdgeTts(text, { voice, rate, volume }, runner) {
   }
 }
 
-async function synthViaMacSay(text, { macVoice, macRate }) {
+async function synthViaMacSay(text, { macVoice, macRate }, timeoutMs = SYNTH_TIMEOUT_MS) {
   const cleanText = stripCosyVoiceTags(text);
   if (!cleanText || process.platform !== 'darwin' || !fs.existsSync('/usr/bin/say')) return null;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-say-'));
   const aiffPath = path.join(tmpDir, 'clip.aiff');
   const wavPath = path.join(tmpDir, 'clip.wav');
+  const stepMs = Math.max(500, Math.min(SYNTH_TIMEOUT_MS, Math.floor(timeoutMs * 0.5)));
   try {
-    await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, cleanText], { timeout: SYNTH_TIMEOUT_MS });
+    await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, cleanText], { timeout: stepMs });
     if (fs.existsSync('/usr/bin/afconvert')) {
-      await execFileAsync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@22050', aiffPath, wavPath], { timeout: SYNTH_TIMEOUT_MS });
+      await execFileAsync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@22050', aiffPath, wavPath], { timeout: stepMs });
       const buf = fs.readFileSync(wavPath);
       if (buf && buf.length > 256) {
         return { buffer: buf, contentType: 'audio/wav', engine: 'mac-say', durationSec: Math.max(1.1, buf.length / 44100) };
@@ -322,7 +324,9 @@ export function createArenaTtsService({
   enabled = true,
   synthFn = null,
   cosyVoiceUrl = process.env.COSYVOICE_URL !== undefined ? process.env.COSYVOICE_URL : DEFAULT_COSYVOICE_URL,
+  budgetMs = TOTAL_SYNTH_BUDGET_MS,
 } = {}) {
+  const totalBudgetMs = Math.max(1200, Number(budgetMs) || TOTAL_SYNTH_BUDGET_MS);
   const clips = new Map();
   const textKeyToId = new Map();
   const queue = [];
@@ -404,13 +408,21 @@ export function createArenaTtsService({
       }
 
       let result = null;
+      const deadline = Date.now() + totalBudgetMs;
+      const remainingMs = () => deadline - Date.now();
       if (synthFn) {
-        result = await synthFn({ text: job.text, speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null, voice, rate: prosody.rate, volume: prosody.volume });
+        result = await Promise.race([
+          Promise.resolve(synthFn({ text: job.text, speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null, voice, rate: prosody.rate, volume: prosody.volume, remainingMs })),
+          new Promise(resolve => {
+            const t = setTimeout(() => resolve(null), totalBudgetMs);
+            t.unref?.();
+          }),
+        ]);
       } else if (enabled) {
         // 1) Primary: Fun-CosyVoice3-0.5B GPU Server when COSYVOICE_URL is configured
-        if (cosyUrl && await ensureCosyReady()) {
+        if (cosyUrl && remainingMs() >= 800 && await ensureCosyReady()) {
           try {
-            result = await synthViaCosyVoice(job.text, { speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null }, cosyUrl);
+            result = await synthViaCosyVoice(job.text, { speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null }, cosyUrl, remainingMs());
             if (result) {
               cosyFailures = 0;
             } else {
@@ -426,28 +438,30 @@ export function createArenaTtsService({
             cosyProbedAt = Date.now();
           }
         }
-        // 2) Secondary: Edge Neural TTS — automatic failover whenever CosyVoice3 is unavailable or failed this line!
+        // 2) Secondary: Edge Neural TTS — automatic failover bounded by totalBudgetMs (<12s expiry window)
         const edgeCooldownDone = edgeConsecutiveFailures >= 4 && (Date.now() - edgeFailedAt >= 45000);
         if (edgeCooldownDone) edgeConsecutiveFailures = 0;
-        if (!result && edgeRunner && edgeConsecutiveFailures < 4) {
+        if (!result && edgeRunner && edgeConsecutiveFailures < 4 && remainingMs() >= 800) {
           for (let attempt = 0; attempt < 2 && !result; attempt++) {
+            const rem = remainingMs();
+            if (attempt > 0 && rem < 2500) break;
             try {
-              result = await synthViaEdgeTts(job.text, { voice, rate: prosody.rate, volume: prosody.volume }, edgeRunner);
+              result = await synthViaEdgeTts(job.text, { voice, rate: prosody.rate, volume: prosody.volume }, edgeRunner, rem);
               if (result) {
                 edgeConsecutiveFailures = 0;
               }
             } catch {
-              if (attempt === 1) {
+              if (attempt === 1 || remainingMs() < 2500) {
                 edgeConsecutiveFailures++;
                 edgeFailedAt = Date.now();
               }
             }
           }
         }
-        // 3) Tertiary: macOS `say` (last-resort local audio if both CosyVoice3 and edge-tts failed)
-        if (!result && process.platform === 'darwin') {
+        // 3) Tertiary: macOS `say` (last-resort local audio if budget remains)
+        if (!result && process.platform === 'darwin' && remainingMs() >= 800) {
           try {
-            result = await synthViaMacSay(job.text, { macVoice, macRate: prosody.macRate });
+            result = await synthViaMacSay(job.text, { macVoice, macRate: prosody.macRate }, remainingMs());
           } catch { /* client WebSpeech fallback */ }
         }
       }
