@@ -1,0 +1,255 @@
+metamodel: 2
+
+kernel:
+  name: channel_apps
+  purpose: 平台多渠道分发与产品入口层：将 Web 多游戏启动台（web-game）、AI 直播与 MCP 演播室宿主（arena-studio）以及 Android 多风味构建清单（android-apk）物理拆分为互不耦合的薄壳应用。
+  non_goals:
+    - 不包含核心仿真规则或具体游戏玩法实现（归属 rts_core 与 game_cartridges）
+    - web-game 渠道绝不反向依赖演播室后端（server/）
+    - arena-studio 渠道绝不引入浏览器 3D 渲染或 DOM/UI 层
+  status: draft
+  date: "2027-01-02"
+  guard: [android-apk/flavors.json]
+
+scenario:
+  S1:
+    title: Web 多游戏启动台动态展示全部已注册卡带入口
+    def: 玩家打开多游戏启动台，界面读取 GAME_REGISTRY 渲染红警、星渊裂隙与沙丘三款独立游戏卡片与深链入口
+    actor: web_player
+    steps: [renderCartridgeHub]
+    outcome: 无需硬编码游戏清单即可自动发现新接入卡带并跳转对应独立壳
+    examples: [E1]
+    source: code
+    at: [web-game/launcher.js:1]
+
+  S2:
+    title: 独立演播室宿主启动多游戏 Arena 与 MCP 服务
+    def: 运维或主播通过 npm run studio 启动独立演播室壳，加载全部已注册卡带并绑定 Arena HTTP/WS/MCP 服务
+    actor: studio_operator
+    steps: [createArenaStudio]
+    outcome: 演播室与休闲 Web/Android 客户端彻底解耦，单实例托管多款游戏对局
+    examples: [E2]
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+module:
+  web_game:
+    def: 浏览器多游戏卡带启动台（Arcade Hub）
+    kind: branch
+    paths: [web-game/]
+    depends_on: []
+    why: 纯静态多游戏门户，绝不耦合后端服务端代码
+    source: code
+    at: [web-game/launcher.js:1]
+
+  arena_studio:
+    def: 独立多游戏 AI 直播与 MCP 演播室启动入口
+    kind: branch
+    paths: [arena-studio/]
+    depends_on: []
+    why: 将直播演播室宿主从休闲客户端与 scripts/ 胶水脚本中剥离
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+  android_apk:
+    def: Android Gradle 多风味产品声明清单（applicationId / APK 名 / 体积预算真相源）
+    kind: kernel
+    paths: [android-apk/]
+    depends_on: []
+    why: 统一约束 redAlert、starRift、duneRts 三款可并行安装的独立 APK 构建配置
+    source: code
+    at: [android-apk/flavors.json:1]
+
+object:
+  HubListing:
+    term: 启动台卡带视图
+    def: 由 GAME_REGISTRY 动态投影生成的 Web 多游戏入口卡片列表
+    module: web_game
+    key: gameId
+    props:
+      gameId: string
+      entryUrl: string
+    persisted: false
+    anchor: web-game/launcher.js::renderCartridgeHub
+    source: code
+    at: [web-game/launcher.js:1]
+
+  StudioHost:
+    term: 演播室运行实例
+    def: 持有 Arena 服务器实例与已加载游戏卡带列表的演播室宿主句柄
+    module: arena_studio
+    key: port
+    props:
+      port: int
+    persisted: false
+    anchor: arena-studio/index.mjs::createArenaStudio
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+  FlavorCatalog:
+    term: Android 多风味构建清单
+    def: 声明各游戏卡带对应的 Gradle flavor、独立 applicationId、输出 APK 文件名与体积预算的配置档案
+    module: android_apk
+    key: defaultGame
+    props:
+      defaultGame: string
+    persisted: true
+    lifecycle: {retain: 随源码版本管理于 apps/android-apk/flavors.json, delete: never, migrate: schemaVersion 向后兼容演进}
+    anchor: android-apk/flavors.json
+    source: code
+    at: [android-apk/flavors.json:1]
+
+role:
+  web_player:
+    def: 通过浏览器打开多游戏启动台选择卡带的玩家
+    kind: human
+    anchor: web-game/launcher.js::renderCartridgeHub
+    source: code
+    at: [web-game/launcher.js:1]
+
+  studio_operator:
+    def: 启动和管理多游戏 AI 直播演播室的主播或运维人员
+    kind: human
+    anchor: arena-studio/index.mjs::createArenaStudio
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+dependency:
+  cartridge_registry_dep:
+    def: 调用 game_cartridges 系统枚举已注册游戏卡带
+    kind: service
+    provided_by: game_cartridges.cartridge_registry_api
+    port: [web-game/]
+    assumes: [返回已校验的只读卡带列表]
+    replaceable: hard
+    source: code
+    at: [web-game/launcher.js:1]
+
+  arena_server_dep:
+    def: 调用 live_arena 系统创建权威多游戏 Arena 服务实例
+    kind: service
+    provided_by: live_arena.arena_http_api
+    port: [arena-studio/]
+    assumes: [提供标准 start/close 生命周期与默认 127.0.0.1 绑定]
+    replaceable: hard
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+action:
+  renderCartridgeHub:
+    term: 渲染多游戏启动台
+    def: 读取注册表并将全部游戏卡带渲染为带深链入口的启动台卡片
+    module: web_game
+    kind: read
+    on: [HubListing]
+    requires: [I1]
+    actors: [web_player]
+    calls: [cartridge_registry_dep]
+    anchor: web-game/launcher.js::renderCartridgeHub
+    source: code
+    at: [web-game/launcher.js:1]
+
+  createArenaStudio:
+    term: 启动多游戏演播室
+    def: 组合 GAME_REGISTRY 与权威 Arena 服务器构建独立演播室宿主
+    module: arena_studio
+    kind: orchestrate
+    on: [StudioHost]
+    actors: [studio_operator]
+    calls: [arena_server_dep]
+    anchor: arena-studio/index.mjs::createArenaStudio
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+rule:
+  I1:
+    def: 卡带深链与 HTML 转义安全：启动台仅渲染 GAME_REGISTRY 合法卡带且全部文本字段经 HTML 转义
+    kind: guard
+    on: [HubListing]
+    enforced_by: [web-game/launcher.js::renderCartridgeHub]
+    why: 防止启动台硬编码漂移或标题字段引发 XSS 注入
+    source: code
+    at: [web-game/launcher.js:1]
+
+failure:
+  F1:
+    during: [renderCartridgeHub]
+    cause: invalid
+    dependency: cartridge_registry_dep
+    response: fail
+    user_sees: 空容器直接安全返回空数组，未知卡带回退默认入口
+    error: web-game/launcher.js::getCartridgeEntryUrl
+    source: code
+    at: [web-game/launcher.js:1]
+
+  F2:
+    during: [createArenaStudio]
+    cause: unavailable
+    dependency: arena_server_dep
+    response: fail
+    user_sees: 端口占用或启动失败时打印错误并以非零退出码终止
+    error: arena-studio/index.mjs::createArenaStudio
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+contract:
+  web_hub_api:
+    def: 浏览器多游戏启动台渲染与深链解析接口
+    kind: lib
+    exposes: [renderCartridgeHub]
+    spec: web-game/launcher.js
+    compat: additive
+    consumers: [Browser Web Launcher]
+    source: code
+    at: [web-game/launcher.js:1]
+
+  studio_cli_api:
+    def: 独立多游戏演播室 CLI 与工厂入口
+    kind: cli
+    exposes: [createArenaStudio]
+    spec: arena-studio/index.mjs
+    compat: additive
+    consumers: [Broadcast Operators, CI]
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+  android_flavors_db:
+    def: Android 多风味声明清单（与 Gradle productFlavors 一一对应）
+    kind: db
+    exposes: [FlavorCatalog]
+    spec: android-apk/flavors.json
+    compat: additive
+    source: code
+    at: [android-apk/flavors.json:1]
+
+quality:
+  N1:
+    target: [web_hub_api, studio_cli_api, android_flavors_db]
+    metric: 渠道隔离与多风味 Android APK 体积门禁
+    threshold: web-game 零 server/ 引用，arena-studio 零浏览器渲染引用，duneRts APK <= 1.5 MB、redAlert APK <= 8 MB
+    measured_by: [android-apk/flavors.json]
+    source: code
+    at: [android-apk/flavors.json:1]
+
+example:
+  E1:
+    given: 传入挂载容器并调用多游戏启动台渲染器
+    when: renderCartridgeHub
+    then: 渲染出 red-alert、star-rift、dune-rts 三张带安全深链的卡带卡片
+    verifies: [I1]
+    source: code
+    at: [web-game/launcher.js:1]
+
+  E2:
+    given: 以 port=0 初始化独立多游戏演播室宿主
+    when: createArenaStudio
+    then: 返回含 3 款卡带元数据与标准 start/close 生命周期的 Arena 服务器句柄
+    source: code
+    at: [arena-studio/index.mjs:1]
+
+dimensions:
+  K4: {na: 渠道壳为薄启动器与声明式清单，无独立业务状态机}
+  K7: {na: 薄启动入口无跨请求并发事务}
+
+check:
+  view: compact

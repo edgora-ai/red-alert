@@ -3,6 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.min.js';
@@ -1557,7 +1558,8 @@ test('ARCH-13: Authoritative Backend server/ Domain DAG, Acyclicity, 1,100-LOC C
 });
 
 test('ARCH-14: Multi-Game Platform Reuse & Strict Game-Cartridge Isolation Law (packages/ vs games/)', async () => {
-  const pkgFiles = walkJs('packages', { recursive: true });
+  const pkgFiles = walkJs('packages', { recursive: true })
+    .filter(p => !p.includes(`${path.sep}tests${path.sep}`));
   assert.ok(pkgFiles.length >= 6, `expected >=6 platform modules in packages/, found ${pkgFiles.length}`);
 
   // 1) Platform layer (packages/) MUST NEVER import games/, apps/, server/, examples/, or game-specific src/* layers
@@ -1587,7 +1589,9 @@ test('ARCH-14: Multi-Game Platform Reuse & Strict Game-Cartridge Isolation Law (
   }
 
   // 2) Strict cross-game isolation: games/<A>/** MUST NEVER import games/<B>/**
-  const gameDirs = fs.readdirSync('games', { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+  const gameDirs = fs.readdirSync('games', { withFileTypes: true })
+    .filter(d => d.isDirectory() && d.name !== 'tests')
+    .map(d => d.name);
   assert.ok(gameDirs.includes('red-alert') && gameDirs.includes('star-rift') && gameDirs.includes('dune-rts'), 'Expected red-alert, star-rift and dune-rts cartridges under games/');
   const SHARED_FUTURE_WAR_SIM = new Set(['red-alert', 'star-rift']);
   for (const gameId of gameDirs) {
@@ -1680,4 +1684,48 @@ test('ARCH-15: Channel Apps Isolation (apps/), ModePlugin Star-Rift Decoupling &
     assert.equal(seenAppIds.has(f.applicationId), false, `Duplicate Android applicationId "${f.applicationId}"`);
     seenAppIds.add(f.applicationId);
   }
+});
+
+test('ARCH-16: 5-System Multi-System Kernel Map, Vendored Validator & CI Strict Alignment Gate', () => {
+  // 1) Root system map + all 5 sub-system kernels, rendered views & executable acceptance suites exist
+  const required = [
+    'kernel.yaml',
+    'KERNEL.md',
+    '.kernel-map/bin/kernel_model.py',
+    '.kernel-map/bin/check_alignment.py',
+    '.kernel-map/kernel.schema.json',
+    'src/kernel.yaml',
+    'src/KERNEL.md',
+    'src/tests/acceptance/rtsCoreAcceptance.test.mjs',
+    'packages/kernel.yaml',
+    'packages/KERNEL.md',
+    'packages/tests/acceptance/platformLayerAcceptance.test.mjs',
+    'games/kernel.yaml',
+    'games/KERNEL.md',
+    'games/tests/acceptance/gameCartridgesAcceptance.test.mjs',
+    'server/kernel.yaml',
+    'server/KERNEL.md',
+    'server/tests/acceptance/liveArenaAcceptance.test.mjs',
+    'apps/kernel.yaml',
+    'apps/KERNEL.md',
+    'apps/tests/acceptance/channelAppsAcceptance.test.mjs',
+  ];
+  for (const rel of required) {
+    assert.ok(fs.existsSync(rel), `Missing required Phase 3 kernel artifact: ${rel}`);
+  }
+
+  // 2) Root map registers all 5 formal systems and CI workflow locks `npm run kernel:check`
+  const rootMap = fs.readFileSync('kernel.yaml', 'utf8');
+  for (const sysId of ['rts_core:', 'platform_layer:', 'game_cartridges:', 'live_arena:', 'channel_apps:']) {
+    assert.ok(rootMap.includes(sysId), `Root kernel.yaml missing formal system "${sysId}"`);
+  }
+  const ci = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.ok(ci.includes('npm run kernel:check'), 'CI workflow must enforce 5-system kernel-map --strict gate');
+
+  // 3) Live deterministic validation & strict alignment across all 5 systems (zero errors, zero gaps, zero violations)
+  const val = spawnSync('python3', ['-B', '.kernel-map/bin/kernel_model.py', 'validate', '--root', '.'], { encoding: 'utf8' });
+  assert.equal(val.status, 0, `kernel_model.py validate failed:\n${val.stdout}\n${val.stderr}`);
+  const chk = spawnSync('python3', ['-B', '.kernel-map/bin/check_alignment.py', '--root', '.', '--strict', '--no-commands'], { encoding: 'utf8' });
+  assert.equal(chk.status, 0, `check_alignment.py --strict failed:\n${chk.stdout}\n${chk.stderr}`);
+  assert.match(chk.stdout, /内核对齐检查：对齐/, `Expected strict alignment verdict, got:\n${chk.stdout}`);
 });
