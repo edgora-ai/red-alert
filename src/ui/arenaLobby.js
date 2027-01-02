@@ -199,6 +199,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
       const hasOpenAgent = (m.seats || []).some(s => s.controller === 'agent' && !s.joined);
       const mutIcons = m.mutators?.length ? ` ${formatMutatorIcons(m.mutators)}` : '';
       const isExternalCartridge = m.gameId && m.gameId !== 'red-alert' && m.gameId !== 'star-rift';
+      const externalUrl = m.urls?.spectateUrl || `examples/dune-rts/index.html?arena=${encodeURIComponent(m.id)}&seat=spectator&game=${encodeURIComponent(m.gameId || 'dune-rts')}`;
       return `<div class="arena-match-card">`
         + `<div class="am-info">`
         + `<div><b>${gameBadge}[${esc(m.id)}] ${modeName} · ${mName}${esc(mutIcons)}</b> <span class="am-status">${esc(statusLbl)}</span></div>`
@@ -206,7 +207,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
         + `</div>`
         + `<div class="am-actions">`
         + (humanSeat && !isExternalCartridge ? `<button type="button" class="am-play" data-play="${esc(m.id)}" data-seat="${esc(humanSeat.side)}">${en ? '⚔ Play' : '⚔ 参战'}</button>` : '')
-        + (!isExternalCartridge ? `<button type="button" class="am-watch" data-watch="${esc(m.id)}">${en ? '👁 Spectate 3D' : '👁 3D 观战'}</button>` : `<a class="am-watch" href="examples/dune-rts/index.html" target="_blank" rel="noopener">${en ? '🏜 Open Dune' : '🏜 打开沙丘'}</a>`)
+        + (!isExternalCartridge ? `<button type="button" class="am-watch" data-watch="${esc(m.id)}">${en ? '👁 Spectate 3D' : '👁 3D 观战'}</button>` : `<a class="am-watch" href="${esc(externalUrl)}" target="_blank" rel="noopener">${en ? '🏜 Open Dune' : '🏜 打开沙丘'}</a>`)
         + (hasOpenAgent ? `<button type="button" class="am-bot" data-bot="${esc(m.id)}">${en ? '+ Demo Bot' : '+ 示例Bot'}</button>` : '')
         + (m.status === 'waiting' ? `<button type="button" class="am-start" data-start="${esc(m.id)}">${en ? '▶ Start' : '▶ 开始'}</button>` : '')
         + `</div></div>`;
@@ -306,7 +307,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
       selectedMatchId = created.id;
       await refreshMatches();
       const humanSeat = created.seats?.find(s => s.controller === 'human');
-      if (useDemoBots && reqGameId === 'red-alert') {
+      if (useDemoBots && (reqGameId === 'red-alert' || reqGameId === 'star-rift')) {
         // Immediate 1-click launch into 3D play or 3D spectator view!
         dialog?.close?.();
         onEnterMatch?.({
@@ -337,6 +338,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     const rolledMode = pick(modes);
     const shuffled = mutPool.slice().sort(() => Math.random() - 0.5);
     const rolledMuts = shuffled.slice(0, 2 + (Math.random() < 0.45 ? 1 : 0));
+    if (gameSel) gameSel.value = 'red-alert';
     if (mapSel) mapSel.value = rolledMap;
     if (modeSel) modeSel.value = rolledMode;
     selectedMutators.clear();
@@ -376,6 +378,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     btn.onclick = async () => {
       const cfg = CURATED_SHOWDOWNS[btn.dataset.showdown];
       if (!cfg) return;
+      if (gameSel) gameSel.value = 'red-alert';
       if (mapSel) mapSel.value = cfg.map;
       if (modeSel) modeSel.value = cfg.modeKey;
       selectedMutators.clear();

@@ -34,10 +34,10 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        gameId: { type: 'string', default: 'red-alert', description: 'Game cartridge ID (e.g. "red-alert" or "dune-rts").' },
+        gameId: { type: 'string', default: 'red-alert', description: 'Game cartridge ID ("red-alert", "star-rift", or "dune-rts").' },
         preset: { type: 'string', enum: ['agent_vs_agent', 'human_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'], default: 'agent_vs_agent' },
-        map: { type: 'string', enum: ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'], default: 'standard' },
-        modeKey: { type: 'string', enum: ['classic', 'apex', 'blitz', 'fast', 'rift', 'standoff', 'neutral'], default: 'classic' },
+        map: { type: 'string', enum: ['standard', 'river', 'maze', 'plains', 'urban', 'arctic', 'arrakis_basin'], default: 'standard' },
+        modeKey: { type: 'string', enum: ['classic', 'apex', 'blitz', 'fast', 'rift', 'standoff', 'neutral', 'spice_skirmish'], default: 'classic' },
         seed: { type: 'integer', description: 'Deterministic map seed (optional).' },
         fund: { type: 'integer', default: 5000 },
         speed: { type: 'number', enum: [0.5, 1, 2, 4], default: 1 },
@@ -72,6 +72,7 @@ export const MCP_TOOLS = [
       properties: {
         matchId: { type: 'string' },
         side: { type: 'string', default: 'player' },
+        token: { type: 'string', description: 'Seat token returned by arena_join_seat (required for non-admin active matches).' },
         fullVision: { type: 'boolean', default: false, description: 'Spectator-only full map visibility.' },
       },
     },
@@ -105,6 +106,7 @@ export const MCP_TOOLS = [
       properties: {
         matchId: { type: 'string' },
         side: { type: 'string' },
+        token: { type: 'string', description: 'Seat token returned by arena_join_seat.' },
         ticks: { type: 'integer', default: 60, description: 'Ticks to step in stepMode (30 ticks = 1 second, max 600).' },
         seconds: { type: 'number', default: 2, description: 'Seconds to wait in real-time mode (0.2 to 10).' },
       },
@@ -121,8 +123,10 @@ export const MCP_TOOLS = [
         action: { type: 'string', enum: ['start', 'pause', 'resume', 'speed', 'spawnDemoBot', 'rematch', 'resign'] },
         speed: { type: 'number', enum: [0.5, 1, 2, 4] },
         side: { type: 'string' },
+        token: { type: 'string' },
         agentName: { type: 'string' },
-        swapFactions: { type: 'boolean', description: 'For rematch: swap Blue/Red factions.' },
+        swapFactions: { type: 'boolean', description: 'For rematch: swap factions or seats.' },
+        rotateMap: { type: 'boolean', description: 'For rematch: rotate to next map in the cartridge.' },
       },
     },
   },
@@ -232,7 +236,11 @@ export async function callMcpTool(manager, name, args = {}, ctx = {}) {
         }
         if (room.status === ROOM_STATUS.DELETED) throw new Error(`Match "${args.matchId}" deleted`);
       }
-      return manager.observe(args.matchId, { side: args.side });
+      return manager.observe(args.matchId, {
+        side: args.side,
+        token: args.token || null,
+        isAdmin: args.token ? false : (ctx.isAdmin !== false),
+      });
     }
     case 'arena_control':
       return manager.controlMatch(args.matchId, {

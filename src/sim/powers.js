@@ -3,7 +3,7 @@
 import { CRATES, ECON, HERO_SKILLS, POWERS, TERRAIN_RULES, TICK_RATE, UNITS, UNIT_SKILLS, BUILDINGS, WEAPONS } from '../config.js';
 import { isCommandHub } from '../data/entityTraits.js';
 import { clamp, dist } from './util.js';
-import { isEntitySeenBySide } from './visibility.js';
+import { isEntitySeenBySide, isStealthDetectedBySide } from './visibility.js';
 import { nearestOpen } from './pathfind.js';
 import { applyDamage, splashDamage } from './combat.js';
 import { igniteForestAround } from './environment.js';
@@ -604,7 +604,10 @@ export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
       if (best && bestN >= 3) { castPower(world, side, 'airstrike', best.x, best.y); return; }
     }
     if (canCastPower(world, side, 'scan').ok && waveNo >= 1) {
-      const target = world.opponents(side, 'building')[0] || world.opponents(side, 'unit')[0];
+      const fairFog = (diff.incomeMul ?? 1) <= 1.05;
+      const seenBld = world.opponents(side, 'building').find(b => !fairFog || isEntitySeenBySide(world, side, b));
+      const seenUnit = world.opponents(side, 'unit').find(u => fairFog ? isEntitySeenBySide(world, side, u) : isStealthDetectedBySide(world, u, side));
+      const target = seenBld || seenUnit;
       if (target) castPower(world, side, 'scan', target.x, target.y);
     }
   } else {
@@ -630,7 +633,11 @@ export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
       if (best && bestN >= 3) { castPower(world, side, 'barrage', best.x, best.y); return; }
     }
     if (canCastPower(world, side, 'paradrop').ok && waveNo >= 1) {
-      const foeBase = world.opponents(side, 'building').find(b => b.type === 'refinery' || b.type === 'yard') || world.opponents(side, 'building')[0];
+      const fairFog = (diff.incomeMul ?? 1) <= 1.05;
+      const foeBlds = world.opponents(side, 'building').filter(b => !fairFog || isEntitySeenBySide(world, side, b));
+      const foeBase = foeBlds.find(b => b.type === 'refinery' || b.type === 'yard')
+        || foeBlds[0]
+        || (fairFog ? world.opponents(side, 'unit').find(u => isEntitySeenBySide(world, side, u)) : null);
       const ownBase = world.buildingsOf(side)[0];
       if (foeBase && ownBase) {
         const dx = ownBase.x - foeBase.x, dy = ownBase.y - foeBase.y;
@@ -918,9 +925,13 @@ export function aiUseHeroSkills(world, side, diff, decisionN = null) {
   } else if (world.tickCount % 45 !== (slot * 9) % 45) {
     return;
   }
+  const fairFog = (diff.incomeMul ?? 1) <= 1.05;
+  const allFoes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'))
+    .filter(f => !f.dead && (fairFog ? isEntitySeenBySide(world, side, f) : isStealthDetectedBySide(world, f, side)));
+  if (!allFoes.length) return;
   for (const u of world.unitsOf(side)) {
     if (!HERO_SKILLS[u.type] || (u.skillCd || 0) > 0 || u.stun > 0) continue;
-    const foes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'));
+    const foes = allFoes;
     if (u.type === 'titan') {
       const target = foes.find(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.titan.range - 1);
       if (target) castHeroSkill(world, side, [u.id], target.x, target.y);
