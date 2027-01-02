@@ -145,11 +145,23 @@ export function createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeS
     send.gain.value = mix.reverbSend;
     lp.connect(send).connect(verbIn);
   }
+  g._refs = 0;
+  g._disposed = false;
   g.disposeChain = () => {
+    if (g._disposed) return;
+    g._disposed = true;
     try { g.disconnect?.(); } catch { /* ignore */ }
     try { lp.disconnect?.(); } catch { /* ignore */ }
     try { panner?.disconnect?.(); } catch { /* ignore */ }
     try { send?.disconnect?.(); } catch { /* ignore */ }
+  };
+  g.retain = () => {
+    if (!g._disposed) g._refs++;
+  };
+  g.release = () => {
+    if (g._disposed) return;
+    g._refs = Math.max(0, g._refs - 1);
+    if (g._refs === 0) g.disposeChain();
   };
   return g;
 }
@@ -282,6 +294,8 @@ export function createAudioBusGraph(ctx, {
     g._panValue = panVal;
     g._reverbSendValue = Math.min(0.65, 0.42 * tier.sendMul);
     g.disposeChain = () => {};
+    g.retain = () => {};
+    g.release = () => {};
     allNodes.push(g);
     return g;
   }));

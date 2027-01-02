@@ -746,25 +746,29 @@ function isSynthExemptBus(snd, out) {
   return !!out && (out === snd.musicBus || out === snd.arpOut || out === snd.voiceBus || out === snd.ambienceBus);
 }
 
-function claimSynthVoiceSlot(snd, ctx, node, gainNode, startAt, endAt) {
+function claimSynthVoiceSlot(snd, ctx, node, gainNode, startAt, endAt, onRelease = null) {
   const pool = (snd._synthVoices ||= []);
   const now = ctx.currentTime || 0;
   for (let i = pool.length - 1; i >= 0; i--) {
-    if (pool[i].endAt <= now) pool.splice(i, 1);
+    if (pool[i].endAt <= now) {
+      const expired = pool.splice(i, 1)[0];
+      expired.onRelease?.();
+    }
   }
   while (pool.length >= MAX_SYNTH_SFX) {
     const oldest = pool.shift();
     try {
       oldest.gain?.gain?.setValueAtTime?.(0.0001, now);
       oldest.node?.stop?.(Math.max(now, oldest.startAt));
-      oldest.node?.disconnect?.();
     } catch { /* already stopped */ }
+    oldest.onRelease?.();
   }
-  const entry = { node, gain: gainNode, startAt, endAt };
+  const entry = { node, gain: gainNode, startAt, endAt, onRelease };
   pool.push(entry);
   node.onended = () => {
     const idx = pool.indexOf(entry);
     if (idx >= 0) pool.splice(idx, 1);
+    onRelease?.();
   };
 }
 
@@ -777,7 +781,6 @@ export function tone(snd, { freq, dur, type = 'sine', gain = 0.1, slideTo = null
   const endAt = t0 + dur + 0.08;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
-  if (!exempt) claimSynthVoiceSlot(snd, ctx, osc, g, t0, endAt);
   osc.type = type;
   if (vary) freq *= 0.94 + Math.random() * 0.12;
   osc.frequency.setValueAtTime(Math.max(20, freq), t0);
@@ -786,11 +789,24 @@ export function tone(snd, { freq, dur, type = 'sine', gain = 0.1, slideTo = null
   g.gain.linearRampToValueAtTime(gain * (vary ? 0.85 + Math.random() * 0.3 : 1), t0 + Math.min(0.012, dur * 0.2));
   g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
   let node = osc;
+  let lpFilter = null;
   if (lp) {
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass'; f.frequency.value = lp;
-    osc.connect(f); node = f;
+    lpFilter = ctx.createBiquadFilter();
+    lpFilter.type = 'lowpass'; lpFilter.frequency.value = lp;
+    osc.connect(lpFilter); node = lpFilter;
   }
+  targetOut?.retain?.();
+  let released = false;
+  const releaseVoice = () => {
+    if (released) return;
+    released = true;
+    try { osc.disconnect?.(); } catch { /* ignore */ }
+    try { lpFilter?.disconnect?.(); } catch { /* ignore */ }
+    try { g.disconnect?.(); } catch { /* ignore */ }
+    targetOut?.release?.();
+  };
+  if (!exempt) claimSynthVoiceSlot(snd, ctx, osc, g, t0, endAt, releaseVoice);
+  else osc.onended = releaseVoice;
   node.connect(g).connect(targetOut);
   osc.start(t0); osc.stop(endAt);
   return true;
@@ -813,7 +829,18 @@ export function noise(snd, { dur, type = 'lowpass', freq = 800, freqEnd = null, 
   if (freqEnd) filter.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + dur);
   filter.Q.value = type === 'bandpass' ? 1.1 : 0.8;
   const g = ctx.createGain();
-  if (!exempt) claimSynthVoiceSlot(snd, ctx, src, g, t0, endAt);
+  targetOut?.retain?.();
+  let released = false;
+  const releaseVoice = () => {
+    if (released) return;
+    released = true;
+    try { src.disconnect?.(); } catch { /* ignore */ }
+    try { filter.disconnect?.(); } catch { /* ignore */ }
+    try { g.disconnect?.(); } catch { /* ignore */ }
+    targetOut?.release?.();
+  };
+  if (!exempt) claimSynthVoiceSlot(snd, ctx, src, g, t0, endAt, releaseVoice);
+  else src.onended = releaseVoice;
   g.gain.setValueAtTime(0, t0);
   g.gain.linearRampToValueAtTime(gain * (0.85 + Math.random() * 0.3), t0 + dur * 0.12);
   g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);

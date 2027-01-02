@@ -234,7 +234,7 @@ export class World {
     const pvpUnitMul = this.multiHuman
       ? (def.harvester ? 1.35 : (def.side === 'player' && def.armor === 'heavy' && !def.fly && def.prereq?.includes('radar') && def.hp <= 420 ? 1.15 : 1))
       : 1;
-    const swarmDroneMul = (side === 'player' && this.survivalMods?.swarmSet >= 2 && (type === 'ghost' || type === 'reaper')) ? 1.35 : 1;
+    const swarmDroneMul = (side === 'player' && this.survivalMods?.swarmSet >= 2 && (type === 'ghost' || type === 'reaper' || type === 'terror_drone')) ? 1.35 : 1;
     const dailyHpMul = (side === 'player' && this.playerUnitHpMul && this.playerUnitHpMul !== 1) ? this.playerUnitHpMul : 1;
     const baseHp = Math.max(30, Math.round(def.hp * heavyHpMul * pvpUnitMul * swarmDroneMul * dailyHpMul));
     const u = {
