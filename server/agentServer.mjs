@@ -22,31 +22,13 @@ import { createPersistentAnchorMemoryStore } from './anchor/anchorMemoryStore.mj
 import { createBuiltinAnchorAgent } from './anchor/anchorAgent.mjs';
 import { getLanAddresses, attachWebSocket, writeWebSocketHandshake, readJsonBody, sendJson } from './shared/wsFrame.mjs';
 import { isPlayerAllowedCommand } from '../src/sim/agentProtocol.js';
-import { isLoopbackAddress, isAllowedCorsOrigin, buildCorsHeaders, isRequestWriteAuthorized, extractAuthToken } from './shared/httpSecurity.mjs';
+import {
+  isLoopbackAddress, isAllowedCorsOrigin, buildCorsHeaders, isRequestWriteAuthorized,
+  extractAuthToken, STATIC_MIME_TYPES as MIME, isAllowedPublicStaticPath,
+} from './shared/httpSecurity.mjs';
 import { ROOM_STATUS } from './shared/states.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.glb': 'model/gltf-binary',
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.ico': 'image/x-icon',
-};
-
-const PUBLIC_STATIC_PREFIXES = ['/src/', '/assets/', '/css/', '/vendor/', '/dist/'];
-const PUBLIC_STATIC_FILES = new Set(['/index.html', '/manifest.webmanifest', '/favicon.ico', '/favicon.svg', '/sw.js']);
 const SAFE_AUDIO_MIME_RE = /^audio\/(wav|x-wav|mpeg|mp3|ogg|webm|aiff|x-aiff)(?:;.*)?$/i;
 const MAX_WS_CLIENTS = 128;
 
@@ -162,13 +144,7 @@ export function createAgentArenaServer({
       return;
     }
     const normWebPath = path.posix.normalize(decoded);
-    if (normWebPath.split('/').some(seg => seg.startsWith('.'))) {
-      res.writeHead(403);
-      res.end('Forbidden');
-      return;
-    }
-    const allowed = PUBLIC_STATIC_FILES.has(normWebPath) || PUBLIC_STATIC_PREFIXES.some(p => normWebPath.startsWith(p));
-    if (!allowed) {
+    if (!isAllowedPublicStaticPath(normWebPath)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;

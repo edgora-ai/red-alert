@@ -10,34 +10,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAINTS, resolveSeats } from '../src/sim/roster.js';
 import { getLanAddresses, attachWebSocket, writeWebSocketHandshake } from './shared/wsFrame.mjs';
-import { isAllowedCorsOrigin } from './shared/httpSecurity.mjs';
+import { isAllowedCorsOrigin, STATIC_MIME_TYPES as MIME, isAllowedPublicStaticPath } from './shared/httpSecurity.mjs';
 import { LAN_ROOM_STATUS } from './shared/states.mjs';
 import { isPlayerAllowedCommand } from '../src/sim/agentProtocol.js';
 export { getLanAddresses };
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAINT_KEYS = Object.keys(PAINTS);
-const PUBLIC_STATIC_PREFIXES = ['/src/', '/assets/', '/css/', '/vendor/', '/dist/'];
-const PUBLIC_STATIC_FILES = new Set(['/index.html', '/manifest.webmanifest', '/favicon.ico', '/favicon.svg', '/sw.js']);
 const MAX_WS_CLIENTS = 128;
 const MAX_TURN_LOOKAHEAD = 32;
 const MAX_COMMANDS_PER_TURN = 64;
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.ico': 'image/x-icon',
-};
 
 function makeRoomCode(existing) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -617,12 +599,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     if (pathname.includes('\0')) return { ok: false, status: 400, msg: 'Bad Request' };
     const relPath = pathname === '/' ? '/index.html' : pathname;
     const normWebPath = path.posix.normalize(relPath);
-    const segments = normWebPath.split('/').filter(Boolean);
-    if (segments.some(seg => seg === '.' || seg === '..' || seg.startsWith('.'))) {
-      return { ok: false, status: 403, msg: 'Forbidden' };
-    }
-    const allowed = PUBLIC_STATIC_FILES.has(normWebPath) || PUBLIC_STATIC_PREFIXES.some(p => normWebPath.startsWith(p));
-    if (!allowed) {
+    if (!isAllowedPublicStaticPath(normWebPath)) {
       return { ok: false, status: 403, msg: 'Forbidden' };
     }
     const absPath = path.resolve(resolvedRoot, '.' + normWebPath);

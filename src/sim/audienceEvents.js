@@ -178,10 +178,11 @@ export function cmdAudienceDrop(world, side, cmd = {}) {
     world.addXp(u, 260, { silent: true });
   }
   world.fx.push({ type: 'podLand', x: u.x, y: u.y, r: 2.3, ttl: 24, max: 24 });
+  const isRedFaction = world.sides?.[side]?.faction === 'enemy';
   world.fx.push({
     type: 'text',
     text: `🪂 @${viewerName} · ${uZh}`,
-    color: side === 'player' ? '#70eeff' : '#ff8a6b',
+    color: isRedFaction ? '#ff8a6b' : '#70eeff',
     x: u.x,
     y: u.y - 1.4,
     ttl: 110,
